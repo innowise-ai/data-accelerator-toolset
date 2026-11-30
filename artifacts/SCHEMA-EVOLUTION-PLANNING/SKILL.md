@@ -217,8 +217,8 @@ are compatible. The common forms:
 - `INSERT INTO target SELECT * FROM source`, and `INSERT INTO target SELECT a, b, c`
   without a column list on the target. SQL binds both by position. Name the
   target columns (`INSERT INTO target (a, b, c) SELECT a, b, c`), or use
-  `INSERT INTO target BY NAME SELECT ...` where the engine has it (Spark SQL,
-  DuckDB).
+  `INSERT INTO target BY NAME SELECT ...` where the engine has it (Spark SQL
+  3.5 and later, DuckDB).
 - In Spark, `DataFrameWriter.insertInto` ignores the DataFrame's column names
   and binds by position; `saveAsTable` in append mode resolves by name.
 - CSV and other headerless files, and code that reads a row as a tuple
@@ -272,8 +272,10 @@ that is replayed, or archived and re-read, needs a transitive type.
 Add a field with a default; a field without one is rejected under `BACKWARD`,
 because a new consumer reading an old message would have no value for it. A
 rename is a delete plus an add under every type: the registry passes it only if
-both halves are allowed, and consumers that read the old name then see the
-default. Avro aliases on the reader's schema can map an old name to a new one,
+both halves are allowed. A consumer on the new schema reading an old message
+gets the new field's default, not the old value; a consumer still on the old
+schema reading a new message gets its own default for the old field, or fails
+to deserialize when its schema gives that field none. Avro aliases on the reader's schema can map an old name to a new one,
 but not every Avro implementation honours them, so do not count on them to make a
 rename safe. Roll it out like any other rename, with both fields present for a
 window.
@@ -283,9 +285,11 @@ window.
 - **Adding columns** is an `ALTER TABLE ... ADD COLUMNS`, or `mergeSchema` on a
   write (`.option("mergeSchema", "true")`), which adds the columns the DataFrame
   has and the table lacks. Columns the DataFrame lacks stay in the table and are
-  written as null. For `MERGE`, Databricks Runtime 15.4 LTS and later switch
-  schema evolution on for one statement with `MERGE WITH SCHEMA EVOLUTION INTO`.
-  Elsewhere it takes the session setting
+  written as null. For `MERGE`, open-source Delta Lake 3.2 and later switch
+  schema evolution on for one merge with `.withSchemaEvolution()` on the merge
+  builder; Databricks Runtime 15.4 LTS and later also accept
+  `MERGE WITH SCHEMA EVOLUTION INTO` in SQL. Older versions take the session
+  setting
   `spark.databricks.delta.schema.autoMerge.enabled`, which applies to every
   write in the session, not only the merge; set it around the one statement
   that needs it, in a session that runs nothing else meanwhile.
