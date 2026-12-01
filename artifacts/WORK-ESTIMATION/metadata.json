@@ -1,0 +1,20 @@
+{
+  "id": "WORK-ESTIMATION",
+  "version": "0.1.0",
+  "source_path": "artifacts/WORK-ESTIMATION",
+  "applies_to": {},
+  "strength": "on-demand",
+  "topics": ["development-process"],
+  "scope": "project",
+  "presentation": {
+    "name": "Estimate data work as ranges with the unknowns named",
+    "summary": "Sizes data work as ranges instead of single numbers: breaks it into tasks, turns each unknown into a timeboxed spike, sums honestly, separates effort from time spent waiting, and states the assumptions the range depends on, including the traps that make data work overrun.",
+    "benefits": [
+      "Gives each task a low and a high number, so the total shows where the uncertainty is",
+      "Turns unknowns into timeboxed spikes that narrow the range before anyone commits to a date",
+      "Separates effort from elapsed time spent waiting for access, backfills and other teams",
+      "Sizes backfill runtime, source data quality, access lead time, schema drift, warehouse cost and legacy reconciliation as their own lines",
+      "Puts the assumptions and risks next to the numbers, each with the signal that triggers a re-estimate"
+    ]
+  }
+}
