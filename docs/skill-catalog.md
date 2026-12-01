@@ -5,8 +5,8 @@ Human-readable index of every artifact in this catalog, generated from
 Regenerate this file whenever artifacts are added, removed or re-described in
 the index — it is a rendering of `index.json`, not a second source of truth.
 
-84 artifacts today: 39 data-engineering specific (dbt, Snowflake, Spark, Databricks, Airflow, connectors that feed pipelines,
-PostgreSQL extraction, idempotent writes, backfills, schema changes, Python pipeline code, sensitive data handling, stack-agnostic pipeline quality, lakehouse
+85 artifacts today: 40 data-engineering specific (dbt, Snowflake, Spark, Databricks, Airflow, connectors that feed pipelines,
+PostgreSQL extraction, idempotent writes, backfills, schema changes, design review before code exists, Python pipeline code, sensitive data handling, stack-agnostic pipeline quality, lakehouse
 layering, job orchestration, streaming queries and metric definitions), 8 for Power BI, 8 for Tableau,
 5 for containers, local environments and Kubernetes, 2 for infrastructure as code, and 22
 general skills, three of them for Go modules and the rest for any stack. All are `on-demand` except
@@ -23,7 +23,7 @@ An artifact is only installed into a project if `accelerator-setup`'s
 questionnaire and scan match it — this list is the full menu, not what any
 one project gets.
 
-## Data engineering (39)
+## Data engineering (40)
 
 | Skill | Applies to | Topic(s) | What it does |
 |---|---|---|---|
@@ -46,6 +46,7 @@ one project gets.
 | **Write dbt model and column descriptions** (`DBT-MODEL-DESCRIPTIONS`) | dbt | documentation | Writes model and column descriptions that state what the SQL cannot. |
 | **Refactor a dbt model and prove output is unchanged** (`DBT-MODEL-REFACTORING`) | dbt | refactoring | Restructures a dbt model while proving its output did not change. |
 | **Pick dbt schema tests for each column role** (`DBT-MODEL-TESTING`) | dbt | testing, data-quality | Picks dbt schema tests that catch real defects for each column role. |
+| **Review a data design before any code exists** (`DESIGN-REVIEW`) | any | code-review, development-process | Reviews a design document or proposal for a pipeline, data model, ingestion or migration before it is built, and returns questions for the author and risks ranked by likelihood, cost and detectability instead of a verdict. |
 | **Split a monolithic ETL function into testable units** (`ETL-DECOMPOSITION`) | python | refactoring, orchestration | Splits a monolithic extract-transform-load function into testable units with I/O at the edges. |
 | **Make a pipeline write safe to re-run, and prove it** (`IDEMPOTENT-WRITE-DESIGN`) | sql, python | ingestion, orchestration, data-quality | Designs loads and transformations so that a retry, repair or backfill of the same window leaves the same result, and proves it by running the window twice. |
 | **Turn a requested metric into a definition that can be implemented twice** (`KPI-DEFINITION-BUILDING`) | any | data-modeling | Turns a metric requested in words into a specification precise enough that two independent implementations produce the same number. |

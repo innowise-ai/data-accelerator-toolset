@@ -501,6 +501,26 @@
       }
     },
     {
+      "id": "DESIGN-REVIEW",
+      "version": "0.1.0",
+      "source_path": "artifacts/DESIGN-REVIEW",
+      "applies_to": {},
+      "strength": "on-demand",
+      "topics": ["code-review", "development-process"],
+      "scope": "project",
+      "presentation": {
+        "name": "Review a data design before any code exists",
+        "summary": "Reviews a design document or proposal for a pipeline, data model, ingestion or migration before it is built, and returns questions for the author and risks ranked by likelihood, cost and detectability instead of a verdict.",
+        "benefits": [
+          "Restates what the design decides, and sends it back when it is too vague to review",
+          "Probes the failure modes of data work: reruns, late and out-of-order data, backfill, schema changes, quality gates and consistency for readers",
+          "Covers operability, migration and rollback, warehouse cost and access to sensitive data, and marks each category covered, silent or not applicable",
+          "Turns each gap into a concrete question the author can answer in a sentence",
+          "Ranks risks so that silent and one-way failures come first"
+        ]
+      }
+    },
+    {
       "id": "DOCKER-COMPOSE-LOCAL-STACK",
       "version": "0.1.1",
       "source_path": "artifacts/DOCKER-COMPOSE-LOCAL-STACK",

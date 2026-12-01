@@ -236,6 +236,10 @@
   "General",
   "Review and testing"
  ],
+ "DESIGN-REVIEW": [
+  ["Data engineering", "Pipelines, SQL and data safety"],
+  ["General", "Review and testing"]
+ ],
  "TEST-DESIGN-REVIEW": [
   "General",
   "Review and testing"
