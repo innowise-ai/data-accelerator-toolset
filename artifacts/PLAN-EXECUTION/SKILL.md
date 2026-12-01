@@ -1,6 +1,6 @@
 ---
 name: plan-execution
-description: Working through an agreed plan - one verified step at a time, deciding when to adapt versus stop and ask, resisting unrequested scope, and keeping the plan honest about actual state. Use when carrying out a plan that has already been agreed.
+description: Working through an agreed plan - one verified step at a time, deciding when to adapt versus stop and ask, resisting unrequested scope, keeping the plan honest about actual state, and handing over unfinished work so the next person neither reopens settled decisions nor trusts unrun commands. Use when carrying out a plan that has already been agreed, or when stopping partway through one.
 ---
 
 # Executing a plan
@@ -132,11 +132,66 @@ the next person needs is:
 - Which steps are genuinely done, with the evidence
 - What is in progress and what state it is in
 - Every deviation from the plan so far
+- The decisions taken, each with the options ruled out and why
 - The open question, if that is the blocker, with the options
 - Anything discovered that changes the remaining plan
+- The commands they will need, each saying whether it was run in this session
 
 Leave the repository in a state someone else can pick up: committed work green,
 in-progress work clearly marked, no half-applied edits with no explanation.
+
+Nothing records a handover for you. The note is written by hand at the point of
+stopping, so write it from the session's actual output, not from memory of it, and
+put it where the next person will look: the plan's progress section, the ticket, or
+the pull request description.
+
+**Record what was ruled out, not only what was chosen.** The next agent reads the
+outcome, notices the obvious alternative, and either spends an hour rediscovering
+why it was rejected or switches to it. One line per rejected option, with its
+reason, is enough. The reason is the useful part, because it lets the reader judge
+whether it still holds: a reason that was measured is settled, a reason that was
+assumed is fair to revisit, so say which it was.
+
+```markdown
+### Decisions
+- Incremental strategy: `merge` on `order_id`.
+  - `append` rejected: the source re-sends changed orders under the same
+    `order_id`, and append keeps both versions.
+  - `insert_overwrite` by day rejected: changes arrive up to 30 days late, so
+    each run would rewrite 30 partitions. Assumed, not measured; revisit if the
+    late window shrinks.
+```
+
+**Say which commands were run.** A command copied from the plan looks exactly like
+one that just passed, and the next agent will treat anything listed as known to
+work. Label each one "run in this session", with what it returned, or "copied from
+the plan". List the command as it was actually run: the same command with another
+target or selector is a different claim. This is the distinction
+[completion-verification](../COMPLETION-VERIFICATION/SKILL.md) draws between a
+check that passed and one that never ran, carried into the note.
+
+```markdown
+### Commands
+- `dbt build -s stg_orders+ --target dev` - run in this session: 14 models,
+  52 tests pass
+- `dbt build -s fct_orders --full-refresh --target dev` - run in this session:
+  fails `unique_fct_orders_order_id` (step 3 is about this)
+- `python scripts/reconcile_orders.py --since 2026-10-01` - copied from the
+  plan, not run
+```
+
+**Keep secrets and data out of it.** A handover is written for someone else and
+rarely stays where it was written: it gets pasted into a ticket, a chat thread or a
+pull request, whose readers are a wider group than the people allowed into the
+warehouse. Execution notes collect exactly what should not travel — a connection
+string used to reach a dev database, a token inside a command copied from shell
+history, the sample rows that showed why a join fanned out. Name where a credential
+comes from instead of including it (the `dev` target in `profiles.yml`, the
+`SNOWFLAKE_PASSWORD` environment variable), and describe the problem rows by counts
+and shape rather than pasting them. A row that proves the bug and carries an email
+address is a disclosure once it sits in a ticket. See
+[sensitive-data-handling](../SENSITIVE-DATA-HANDLING/SKILL.md) for which columns
+count and how to show a data problem without showing the people in it.
 
 ## Guardrails
 
