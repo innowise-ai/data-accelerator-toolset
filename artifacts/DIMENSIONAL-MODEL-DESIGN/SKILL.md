@@ -230,9 +230,10 @@ Some facts have no dimension value: an order placed without logging in, a
 payment whose customer id is missing. Leaving the foreign key NULL breaks the
 model quietly. An inner join to the dimension drops those rows, so the total
 revenue in a report depends on whether the report happens to include a customer
-column. Where a tool keeps those rows, as Power BI does with a blank member for
-values that match no dimension row, they appear under an empty label nobody
-can explain.
+column. Where a tool keeps those rows, as Power BI does with a blank member in a
+regular one-to-many relationship, they appear under an empty label nobody can
+explain; its limited relationships, and DirectQuery with "Assume referential
+integrity", drop them like an inner join.
 
 Give each dimension a fixed member for this case, conventionally key `-1`, with
 its attributes set to a readable label (`'Unknown'`) rather than NULL, and map
