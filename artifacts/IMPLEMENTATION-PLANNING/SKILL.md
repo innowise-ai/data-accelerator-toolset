@@ -14,6 +14,14 @@ This assumes the requirements are settled. If the goal, scope or constraints are
 still open, plan after that, not before — see
 [requirements-brainstorming](../REQUIREMENTS-BRAINSTORMING/SKILL.md).
 
+It also assumes the approach is decided. When there is more than one reasonable
+way to do the work and people beyond its author have to choose between them,
+the choice is made in a proposal first, and the plan is for the option it
+accepted — see [design-proposal-writing](../DESIGN-PROPOSAL-WRITING/SKILL.md).
+The proposal ends at the decision and a rollout in phases, each with its
+rollback. The plan starts there: it turns those phases into ordered steps with
+done criteria, and it does not reopen the comparison of options.
+
 ## Understand the ground first
 
 Plan against the code that exists, not the code you imagine.

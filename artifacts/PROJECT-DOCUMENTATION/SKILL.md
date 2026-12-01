@@ -53,6 +53,16 @@ holds.
 Record a decision when it was hard to make, expensive to reverse, or when the
 choice looks arbitrary from outside. Skip the ones with no real alternative.
 
+A decision record is written after the decision. The argument that got it made,
+with the problem's evidence, the options compared and the rollout, is a design
+proposal, written before it — see
+[design-proposal-writing](../DESIGN-PROPOSAL-WRITING/SKILL.md). Where a
+proposal exists, the record is where it ends: the record's context comes from
+the proposal's problem, its alternatives from the proposal's options, and it
+links to the proposal rather than copying the argument. The proposal is frozen
+once decided; the record is the part that stays current, through records that
+supersede it.
+
 A decision record is short. The format matters less than the four parts:
 
 ```markdown

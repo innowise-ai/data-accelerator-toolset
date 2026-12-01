@@ -1,0 +1,20 @@
+{
+  "id": "DESIGN-PROPOSAL-WRITING",
+  "version": "0.1.0",
+  "source_path": "artifacts/DESIGN-PROPOSAL-WRITING",
+  "applies_to": {},
+  "strength": "on-demand",
+  "topics": ["development-process", "documentation"],
+  "scope": "project",
+  "presentation": {
+    "name": "Write a design proposal before the decision is made",
+    "summary": "Writes a design proposal (RFC) for a change with more than one reasonable approach: the problem with evidence, goals and non-goals, options that include doing nothing, a recommendation, and a rollout with a rollback for every phase.",
+    "benefits": [
+      "States the problem with measured evidence and keeps the proposed solution out of it",
+      "Keeps goals and non-goals in separate sections, so scope is decided rather than implied",
+      "Compares every option, doing nothing included, on cost, risk and reversibility against the goals",
+      "Gives each rollout phase its own rollback and names the point after which there is no going back",
+      "Separates the questions that block the decision from those the work can proceed on"
+    ]
+  }
+}

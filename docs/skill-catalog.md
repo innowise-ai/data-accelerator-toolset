@@ -5,10 +5,10 @@ Human-readable index of every artifact in this catalog, generated from
 Regenerate this file whenever artifacts are added, removed or re-described in
 the index — it is a rendering of `index.json`, not a second source of truth.
 
-84 artifacts today: 39 data-engineering specific (dbt, Snowflake, Spark, Databricks, Airflow, connectors that feed pipelines,
+85 artifacts today: 39 data-engineering specific (dbt, Snowflake, Spark, Databricks, Airflow, connectors that feed pipelines,
 PostgreSQL extraction, idempotent writes, backfills, schema changes, Python pipeline code, sensitive data handling, stack-agnostic pipeline quality, lakehouse
 layering, job orchestration, streaming queries and metric definitions), 8 for Power BI, 8 for Tableau,
-5 for containers, local environments and Kubernetes, 2 for infrastructure as code, and 22
+5 for containers, local environments and Kubernetes, 2 for infrastructure as code, and 23
 general skills, three of them for Go modules and the rest for any stack. All are `on-demand` except
 `DOCKER-DATA-LOSS-CONFIRMATION`, which is `always`: it installs into every
 project that uses Docker, because losing a data volume is not something a team
@@ -117,7 +117,7 @@ The metric definition both platforms implement is a separate, stack-agnostic art
 | **Review a Terraform plan in plain language before apply** (`TERRAFORM-PLAN-REVIEW`) | terraform | code-review, security, infrastructure | Reads a Terraform plan before it is applied and restates each change in plain language, so a reviewer without deep Terraform knowledge can approve or stop it. |
 | **Replicate Terragrunt units across tenants without drift** (`TERRAGRUNT-UNIT-REPLICATION`) | terragrunt | infrastructure, refactoring | Adds or moves Terragrunt units in bulk and verifies every tenant and environment got the intended copy. |
 
-## General skills (22)
+## General skills (23)
 
 | Skill | Applies to | Topic(s) | What it does |
 |---|---|---|---|
@@ -125,6 +125,7 @@ The metric definition both platforms implement is a separate, stack-agnostic art
 | **Write code comments in the right place and keep them true** (`CODE-COMMENT-WRITING`) | any | documentation | Decides what a code comment says and where it goes, and keeps comments true as the code changes. |
 | **Check work does what was asked before reporting done** (`COMPLETION-VERIFICATION`) | any | development-process | Checks that work actually does what was asked before it is reported as finished. |
 | **Write a daily standup update from your actual activity** (`DAILY-STANDUP-UPDATE`) | any | writing, development-process | Drafts a daily standup or status update from commits, pull requests and reviews since the last working day. Scope: `user`. |
+| **Write a design proposal before the decision is made** (`DESIGN-PROPOSAL-WRITING`) | any | development-process, documentation | Writes a design proposal (RFC) for a change with more than one reasonable approach: the problem with evidence, goals and non-goals, options that include doing nothing, a recommendation, and a rollout with a rollback for every phase. |
 | **Write a DevOps ticket that can be acted on without a call** (`DEVOPS-TICKET-DRAFTING`) | any | writing, development-process | Drafts a change, access or fault ticket for the DevOps team with the exact workload, environment and target, the evidence, the ask and how the result is verified. |
 | **Prove the cause of a code failure before fixing it** (`ERROR-DIAGNOSIS`) | any | debugging | Finds the cause of a failure by narrowing it down and proving it before changing code. |
 | **Catch Go hot-path regressions with benchmarks and benchstat** (`GO-BENCHMARK-REGRESSION-CHECK`) | go | performance | Benchmarks the code a component runs once per record on a realistic input, and compares before and after a change so slowdowns and extra allocations are caught. |
