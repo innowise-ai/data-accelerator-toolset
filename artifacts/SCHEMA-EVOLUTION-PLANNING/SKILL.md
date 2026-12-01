@@ -275,10 +275,10 @@ rename is a delete plus an add under every type: the registry passes it only if
 both halves are allowed. A consumer on the new schema reading an old message
 gets the new field's default, not the old value; a consumer still on the old
 schema reading a new message gets its own default for the old field, or fails
-to deserialize when its schema gives that field none. Avro aliases on the reader's schema can map an old name to a new one,
-but not every Avro implementation honours them, so do not count on them to make a
-rename safe. Roll it out like any other rename, with both fields present for a
-window.
+to deserialize when its schema gives that field none. Avro aliases on the
+reader's schema can map an old name to a new one, but not every Avro
+implementation honours them, so do not count on them to make a rename safe.
+Roll it out like any other rename, with both fields present for a window.
 
 ### Delta Lake
 
