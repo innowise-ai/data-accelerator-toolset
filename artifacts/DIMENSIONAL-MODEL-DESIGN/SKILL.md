@@ -143,8 +143,15 @@ Two ways to generate it, with different behaviour on a rebuild:
   md5(concat_ws('|',
       coalesce(source_system, '<NULL>'),
       customer_id::text,
-      to_char(actual_from at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US')))
+      case when isfinite(actual_from)
+           then to_char(actual_from at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US')
+           else actual_from::text end))
   ```
+
+  `to_char` returns NULL for `'-infinity'`, and `concat_ws` skips NULL parts
+  silently, hence the `case`. `generate_surrogate_key` casts a `timestamptz` to
+  text in the session's time zone too, so pass it the same UTC expression rather
+  than the raw column.
 
   The key changes if the version start changes, for instance when late data
   splits an interval, and that version's facts then need re-keying.
@@ -351,10 +358,12 @@ them:
   Summing or averaging them gives a wrong number with no error.
 
 For a ratio, store the numerator and the denominator as additive measures and
-compute the ratio after aggregating: `sum(on_time_deliveries) /
-nullif(sum(deliveries), 0)`. The average of daily percentages weights a quiet day
-the same as a busy one and is a different number. Store a line's amount and
-quantity rather than its unit price. Distinct counts cannot be added across days
+compute the ratio after aggregating: `sum(on_time_deliveries)::numeric /
+nullif(sum(deliveries), 0)`. Without the cast, integer counts divide as integers
+in PostgreSQL and the ratio comes out 0. The average of daily percentages
+weights a quiet day the same as a busy one and is a different number. Store a
+line's amount and quantity rather than its unit price. Distinct counts cannot be
+added across days
 or regions at all; keep the detail they are counted from, or precompute them per
 reporting grain. The definition of the ratio itself, including which rows are in
 the denominator, is [kpi-definition-building](../KPI-DEFINITION-BUILDING/SKILL.md).
@@ -406,7 +415,9 @@ join dim_customers c
 group by o.order_line_id having count(*) > 1;
 
 -- Stored key still equals the lookup, e.g. after a late change split an
--- interval or a rebuild renumbered keys: must return no rows
+-- interval or a rebuild renumbered keys: must return no rows.
+-- stg_order_lines must hold the full history of facts, not one batch;
+-- -2 is assigned by rule, not by the lookup, so it is left out
 select f.order_line_id, f.customer_key, c.customer_key as current_lookup
 from fct_orders f
 join stg_order_lines o on o.order_line_id = f.order_line_id
@@ -414,7 +425,8 @@ left join dim_customers c
   on  c.customer_id = o.customer_id
   and o.ordered_at >= c.actual_from
   and (c.actual_to is null or o.ordered_at < c.actual_to)
-where f.customer_key is distinct from coalesce(c.customer_key, -1);
+where f.customer_key <> -2
+  and f.customer_key is distinct from coalesce(c.customer_key, -1);
 
 -- Share of facts on the unknown member: compare with what the source explains
 select avg(case when customer_key = -1 then 1.0 else 0 end) from fct_orders;
