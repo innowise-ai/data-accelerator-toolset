@@ -34,8 +34,10 @@ replication slot on the production database and a Kafka cluster to run" can.
   as the code changes. The proposal argues for a decision before it is made
   and is frozen once it is decided. The accepted proposal is the raw material
   for the record, not a substitute for it.
-- **Reviewing a proposal someone else wrote** is a different job: its output is
-  questions and ranked risks, not a rewrite. This skill is for the author.
+- **Reviewing it**: [design-review](../DESIGN-REVIEW/SKILL.md). Reviewing a
+  proposal someone else wrote is a different job, and its output is questions
+  and ranked risks, not a rewrite. This skill is for the author; that one
+  reviews what this one writes.
 
 When an option needs depth that a neighbour already has, link to it instead of
 re-deriving it in the proposal: the incremental strategies and their failure
