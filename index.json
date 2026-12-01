@@ -366,7 +366,7 @@
     },
     {
       "id": "DBT-LAYER-BOUNDARIES",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "source_path": "artifacts/DBT-LAYER-BOUNDARIES",
       "applies_to": {
         "frameworks": ["dbt"]
@@ -497,6 +497,27 @@
           "Chooses tests by what the column is, not by habit",
           "Covers keys, relationships and accepted values where they matter",
           "Gives a procedure for what to do when a test fails"
+        ]
+      }
+    },
+    {
+      "id": "DIMENSIONAL-MODEL-DESIGN",
+      "version": "0.1.0",
+      "source_path": "artifacts/DIMENSIONAL-MODEL-DESIGN",
+      "applies_to": {
+        "languages": ["sql"]
+      },
+      "strength": "on-demand",
+      "topics": ["data-modeling"],
+      "scope": "project",
+      "presentation": {
+        "name": "Design fact and dimension tables that count correctly",
+        "summary": "Designs the fact and dimension tables of an analytics mart: one star per business process, the grain declared first, the fact table type, surrogate keys, the SCD type per attribute, facts keyed to the dimension version current at event time, an unknown member instead of NULL keys, and measures that cannot be summed.",
+        "benefits": [
+          "Declares each fact table's grain before its columns, so header values are not summed once per line",
+          "Chooses history per attribute and keys facts to the version current when the event happened",
+          "Keeps facts with a missing dimension value in every total through an unknown member",
+          "Stores ratios as numerator and denominator so they aggregate to the right number"
         ]
       }
     },
@@ -1198,7 +1219,7 @@
     },
     {
       "id": "SCD2-IMPLEMENTATION",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "source_path": "artifacts/SCD2-IMPLEMENTATION",
       "applies_to": {
         "languages": ["sql"]
