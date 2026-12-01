@@ -389,8 +389,8 @@ Upstream:  https://github.com/Unknown-333/awesome-data-engineering-skills (commi
 Licence:   Apache License 2.0, as modified by the upstream repository (see below)
 Copyright: Copyright 2026 awesome-data-engineering-skills contributors
 
-Six skills were adapted into artifacts in this catalog, one of them with one
-section of a reference file of a seventh skill used as an additional source.
+Seven skills were adapted into artifacts in this catalog, one of them with one
+section of a reference file of an eighth skill used as an additional source.
 
 About the licence: the repository's LICENSE file is the Apache License 2.0 with
 parts removed, which is why GitHub reports it as NOASSERTION. Section 4(d), the
@@ -514,10 +514,45 @@ Apache Iceberg, Apache Avro, Confluent Schema Registry, Apache Spark, Trino, dbt
 PostgreSQL, Snowflake and BigQuery documentation, and INSERT BY NAME was run on
 DuckDB 1.4.
 
+DIMENSIONAL-MODEL-DESIGN: upstream's skill is a short checklist of a six-step
+workflow, star and snowflake schemas, three fact table types, three SCD types
+and a list of pitfalls, with a reference file on SCD implementation. The
+artifact keeps one star per business process, the grain declared first, the
+three fact table types, the SCD type chosen per attribute, surrogate keys,
+facts keyed to the dimension version current at event time, an unknown member
+instead of NULL foreign keys, numerator and denominator for ratios, star by
+default in a columnar warehouse, and the placeholder row for a late-arriving
+dimension, rewritten as prose that explains why each one matters. Upstream
+calls facts additive numeric measures; the artifact separates additive,
+semi-additive and non-additive measures and says how each aggregates. The Type
+2 MERGE in upstream's reference file was not carried over: its change test and
+its insert guard compare attributes with <> and =, so a change into or out of
+NULL leaves the old version open beside the new one, and an unchanged row with
+a NULL attribute gets another current version on every load;
+SCD2-IMPLEMENTATION, linked instead, uses a null-safe comparison. Upstream's
+advice to mix Type 1 and Type 2 per attribute is kept with the two consequences
+it leaves out: Type 1 columns are excluded from change detection, and a Type 1
+change overwrites every version of the key; the artifact gives the extra merge
+step for SCD2-IMPLEMENTATION. Upstream's placeholder row for a late-arriving
+dimension is kept with the step that fills it in place, since a Type 2 merge
+would otherwise close it and leave the early facts on the empty version.
+Content was added that upstream does not contain, including allocating header
+values to lines, the loading and density of each fact table type, the rebuild
+behaviour of sequence and hash keys and a hash input that does not depend on
+NULLs or the session time zone, conformed dimensions, the point-in-time lookup
+query and its interval convention, where a key's first version starts, "as it
+was" versus "as it is now", re-keying facts after a dimension changes, seeding
+the unknown and not-applicable members, semi-additive measures, a single wide
+table built from the star, and checks for the finished model. The SQL was run
+on PostgreSQL 16.2. SCD2-IMPLEMENTATION gained a section on a key per version,
+and DBT-LAYER-BOUNDARIES a link; the identity column and the rejected generated
+hash column in that section were also run on PostgreSQL 16.2.
+
 Artifacts derived from this source:
 
   AIRFLOW-RUN-FAILURE-DIAGNOSIS <- skills/debugging-airflow-pipelines
   BACKFILL-PLANNING          <- skills/designing-backfills-and-replays
+  DIMENSIONAL-MODEL-DESIGN   <- skills/modeling-dimensional-data
   IDEMPOTENT-WRITE-DESIGN    <- skills/writing-idempotent-transformations
   MEDALLION-LAYER-BOUNDARIES <- skills/designing-medallion-architecture
   SCHEMA-EVOLUTION-PLANNING  <- skills/handling-schema-evolution

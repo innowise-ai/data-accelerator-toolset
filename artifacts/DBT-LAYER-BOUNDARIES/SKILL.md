@@ -44,6 +44,11 @@ materialising it as a table doubles storage to persist a near-copy of the source
 **Marts are tables.** They are read often and joined against; recomputing a view
 chain on every dashboard query is where warehouse spend goes.
 
+What goes inside the `dim_` and `fct_` models (the grain of each fact, surrogate
+keys, which attributes keep history, an unknown member for missing references) is
+[dimensional-model-design](../DIMENSIONAL-MODEL-DESIGN/SKILL.md). This skill
+decides only where they live.
+
 ### Bronze, silver and gold
 
 Teams that speak in medallion terms map them onto these layers roughly as follows.
