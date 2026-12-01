@@ -132,13 +132,22 @@ Two ways to generate it, with different behaviour on a rebuild:
 - **A sequence or identity column.** Compact, and the database guarantees
   uniqueness. A full rebuild of the dimension assigns new numbers, so every fact
   table that stored the old ones has to be re-keyed in the same run.
-- **A hash of the natural key and the version start**, such as
-  `md5(source_system || '|' || customer_id || '|' || actual_from)` with the
-  timestamp written in a fixed format, or `dbt_utils.generate_surrogate_key` in
-  dbt. The same version gets the same key on every rebuild, so facts survive a
-  dimension rebuild untouched. The key changes if the version start changes,
-  for instance when late data splits an interval, and that version's facts then
-  need re-keying.
+- **A hash of the natural key and the version start**, or
+  `dbt_utils.generate_surrogate_key` in dbt. The same version gets the same key
+  on every rebuild, so facts survive a dimension rebuild untouched, but only if
+  the input text is the same every time. A plain `||` makes the hash NULL when
+  any part is NULL, and a `timestamptz` cast to text follows the session's time
+  zone, so write the parts explicitly:
+
+  ```sql
+  md5(concat_ws('|',
+      coalesce(source_system, '<NULL>'),
+      customer_id::text,
+      to_char(actual_from at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US')))
+  ```
+
+  The key changes if the version start changes, for instance when late data
+  splits an interval, and that version's facts then need re-keying.
 
 A dbt snapshot provides `dbt_scd_id`, a hash per version, which can serve as the
 key of a dimension built directly on the snapshot.
@@ -179,7 +188,25 @@ follow for a dimension that mixes types:
   on top of it.
 
 How to keep Type 2 history correct is
-[scd2-implementation](../SCD2-IMPLEMENTATION/SKILL.md).
+[scd2-implementation](../SCD2-IMPLEMENTATION/SKILL.md). Its merge compares every
+attribute it lists and has no Type 1 step, so for a mixed dimension adapt it:
+keep only the Type 2 columns in step 1's comparison, and before step 1 overwrite
+the Type 1 columns on every version of the changed keys, in the same
+transaction:
+
+```sql
+-- email is Type 1; full_name and city stay in step 1's comparison
+UPDATE dds.dim_customers dst
+SET email = i.email
+FROM raw.customers i
+WHERE i.updated_at >= :start_ts AND i.updated_at < :end_ts
+  AND dst.customer_id = i.customer_id
+  AND dst.email IS DISTINCT FROM i.email;
+```
+
+Steps 2 and 3 still copy every column from the incoming row, so a new version
+gets the current Type 1 values too. A re-run finds nothing to update, so the
+merge stays idempotent.
 
 ## Load facts with the version current at event time
 
@@ -205,6 +232,17 @@ The interval test must match the dimension's convention: half-open
 [scd2-implementation](../SCD2-IMPLEMENTATION/SKILL.md#half-open-intervals) sets
 up. With a closed interval or a sentinel end date, rewrite the predicate to match,
 or events on a boundary match two versions or none.
+
+Check where each key's first version starts. The merge in
+[scd2-implementation](../SCD2-IMPLEMENTATION/SKILL.md#the-merge) starts it at
+the source's `updated_at`, which is the last change before the first load, not
+the day the customer appeared. A customer created on 1 January who ordered on 2
+January and edited their profile on 5 January gets a first version starting on 5
+January, and the 2 January order matches no version and lands on the unknown
+member, although the customer is known. Start each key's first version at its
+creation time when the source has one, or at a fixed early date
+(`'-infinity'` in PostgreSQL, `1900-01-01` elsewhere), so that events before the
+first recorded change belong to the earliest known state.
 
 Joining on the natural key instead looks simpler and is wrong as soon as the
 dimension has history. A natural-key join matches every version of the customer
@@ -244,6 +282,20 @@ disappearing. Some teams add a second member, `-2`, for "not applicable", so tha
 counted together. With hash keys, use a fixed literal for these members rather
 than a hash, so they are recognisable.
 
+Seed these rows when the dimension is created, not on first need, and give them
+values for every NOT NULL column: a natural key no source uses, and a validity
+interval that covers all time. For the shape in
+[scd2-implementation](../SCD2-IMPLEMENTATION/SKILL.md#a-key-for-each-version):
+
+```sql
+INSERT INTO dds.dim_customers
+       (customer_key, customer_id, full_name, email, city, actual_from, actual_to)
+VALUES (-1, -1, 'Unknown', 'Unknown', 'Unknown', '-infinity', NULL),
+       (-2, -2, 'Not applicable', 'Not applicable', 'Not applicable', '-infinity', NULL);
+```
+
+A merge that loads only keys found in the source never touches them.
+
 The foreign key column is then never null, and the tests are `not_null` on it and
 `relationships` to the dimension key.
 
@@ -255,11 +307,32 @@ loses the link for good unless something re-keys them later.
 
 The usual answer is an inferred member. When the fact load finds an unknown
 natural key, insert a placeholder dimension row with that natural key, a new
-surrogate key, attributes set to `'Unknown'` and an `is_inferred` flag, and point
-the fact at it. When the real customer row arrives, update the placeholder in
+surrogate key, attributes set to `'Unknown'` and an `is_inferred` flag
+(`boolean NOT NULL DEFAULT false`, so ordinary versions need not set it), and
+point the fact at it. When the real customer row arrives, update the placeholder in
 place, Type 1 style, and clear the flag. Do not open a new Type 2 version for it:
 the facts already loaded point at the placeholder, and a new version would leave
 them attached to the empty one.
+
+The [scd2-implementation](../SCD2-IMPLEMENTATION/SKILL.md) merge does exactly
+that if left as written: `'Unknown'` differs from the real name, so step 1
+closes the placeholder and step 2 opens a new version. Add a step before step 1,
+in the same transaction, that fills inferred rows in place:
+
+```sql
+UPDATE dds.dim_customers dst
+SET full_name = i.full_name, email = i.email, city = i.city,
+    is_inferred = false
+FROM raw.customers i
+WHERE i.updated_at >= :start_ts AND i.updated_at < :end_ts
+  AND dst.customer_id = i.customer_id
+  AND dst.is_inferred
+  AND dst.actual_to IS NULL;
+```
+
+Step 1 then finds the open version equal to the incoming row and closes nothing.
+Give the placeholder an `actual_from` early enough to cover the facts that
+created it, for the reason in the previous section.
 
 Decide which of the two the model uses. Unknown member for references that are
 missing; inferred member for references that are known but early.
@@ -315,8 +388,9 @@ Before handing the model over, run the checks that catch each decision going
 wrong:
 
 ```sql
--- Grain: must return no rows
+-- Grain: both must return no rows
 select order_line_id from fct_orders group by order_line_id having count(*) > 1;
+select * from fct_orders where order_line_id is null;
 
 -- No fact points at a missing dimension row: must return 0
 select count(*) from fct_orders f
@@ -330,6 +404,17 @@ join dim_customers c
   and o.ordered_at >= c.actual_from
   and (c.actual_to is null or o.ordered_at < c.actual_to)
 group by o.order_line_id having count(*) > 1;
+
+-- Stored key still equals the lookup, e.g. after a late change split an
+-- interval or a rebuild renumbered keys: must return no rows
+select f.order_line_id, f.customer_key, c.customer_key as current_lookup
+from fct_orders f
+join stg_order_lines o on o.order_line_id = f.order_line_id
+left join dim_customers c
+  on  c.customer_id = o.customer_id
+  and o.ordered_at >= c.actual_from
+  and (c.actual_to is null or o.ordered_at < c.actual_to)
+where f.customer_key is distinct from coalesce(c.customer_key, -1);
 
 -- Share of facts on the unknown member: compare with what the source explains
 select avg(case when customer_key = -1 then 1.0 else 0 end) from fct_orders;
