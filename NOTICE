@@ -389,8 +389,8 @@ Upstream:  https://github.com/Unknown-333/awesome-data-engineering-skills (commi
 Licence:   Apache License 2.0, as modified by the upstream repository (see below)
 Copyright: Copyright 2026 awesome-data-engineering-skills contributors
 
-Six skills were adapted into artifacts in this catalog, one of them with one
-section of a reference file of a seventh skill used as an additional source.
+Seven skills were adapted into artifacts in this catalog, one of them with one
+section of a reference file of an eighth skill used as an additional source.
 
 About the licence: the repository's LICENSE file is the Apache License 2.0 with
 parts removed, which is why GitHub reports it as NOASSERTION. Section 4(d), the
@@ -514,10 +514,34 @@ Apache Iceberg, Apache Avro, Confluent Schema Registry, Apache Spark, Trino, dbt
 PostgreSQL, Snowflake and BigQuery documentation, and INSERT BY NAME was run on
 DuckDB 1.4.
 
+DEBEZIUM-CDC-PIPELINE-DESIGN: upstream's skill is a short checklist with a
+workflow, one MERGE pattern and a list of pitfalls. The artifact keeps enabling
+the log on the source, the snapshot followed by streaming, a MERGE on the
+primary key ordered by log position, deletes and tombstones, the unconsumed
+replication slot and incremental snapshots, rewritten as prose that explains why
+each one matters. Upstream's MERGE was not carried over as published: its delete
+branch has no position guard, so a replayed delete removes a row that a later
+event re-created, and its insert branch excludes deletes, so a delete for a key
+the target has not seen yet is dropped and the older create that arrives after
+it inserts the row. The artifact guards every matched branch by position, clears
+the delete flag on an update or create, and inserts an unseen delete as a
+deleted row. Content was added that upstream does not contain, including what
+the position is and how to compare it on PostgreSQL, MySQL and SQL Server,
+landing events raw before applying them, hard deletes that a late event
+resurrects, topic compaction removing tombstones, truncates skipped by default,
+the placeholder for unchanged TOAST values, the defaults of the
+ExtractNewRecordState transform, a table without a primary key in a publication
+breaking the application's updates and deletes, heartbeats, failover, binlog and
+change-table retention, the schema history topic, decimal encoding, transaction
+metadata, and six tests for the apply step. Connector and database statements
+were checked against the Debezium 3.7, PostgreSQL, MySQL and SQL Server
+documentation.
+
 Artifacts derived from this source:
 
   AIRFLOW-RUN-FAILURE-DIAGNOSIS <- skills/debugging-airflow-pipelines
   BACKFILL-PLANNING          <- skills/designing-backfills-and-replays
+  DEBEZIUM-CDC-PIPELINE-DESIGN <- skills/implementing-cdc-with-debezium
   IDEMPOTENT-WRITE-DESIGN    <- skills/writing-idempotent-transformations
   MEDALLION-LAYER-BOUNDARIES <- skills/designing-medallion-architecture
   SCHEMA-EVOLUTION-PLANNING  <- skills/handling-schema-evolution

@@ -501,6 +501,30 @@
       }
     },
     {
+      "id": "DEBEZIUM-CDC-PIPELINE-DESIGN",
+      "version": "0.1.0",
+      "source_path": "artifacts/DEBEZIUM-CDC-PIPELINE-DESIGN",
+      "applies_to": {
+        "languages": ["sql", "python"]
+      },
+      "strength": "on-demand",
+      "topics": ["ingestion", "database-administration"],
+      "scope": "project",
+      "requires": {
+        "access": ["Read access to the source database's replication settings and catalog views; any change to the source is made by its owner after the user approves", "A non-production target table the agent may write to for the apply tests"]
+      },
+      "presentation": {
+        "name": "Apply a Debezium change stream so replays and deletes converge",
+        "summary": "Sets up Debezium change data capture on PostgreSQL, MySQL or SQL Server without harming the source, then applies the events with a merge guarded by log position so duplicates, replays, out-of-order events and deletes leave the target equal to the source.",
+        "benefits": [
+          "Checks and proposes the log, slot, publication and retention settings for each database before capture starts",
+          "Orders events by the source's log position and guards every merge branch, so a replayed or late event never overwrites a newer row",
+          "Handles deletes, tombstones, truncates and unchanged TOAST values without resurrecting or blanking rows",
+          "Warns before a slot fills the source's disk or a binlog or change-table retention forces a new snapshot"
+        ]
+      }
+    },
+    {
       "id": "DOCKER-COMPOSE-LOCAL-STACK",
       "version": "0.1.1",
       "source_path": "artifacts/DOCKER-COMPOSE-LOCAL-STACK",
