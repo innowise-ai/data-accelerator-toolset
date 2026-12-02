@@ -1,6 +1,6 @@
 {
   "id": "POSTGRES-SOURCE-EXTRACTION",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "source_path": "artifacts/POSTGRES-SOURCE-EXTRACTION",
   "applies_to": {
     "frameworks": ["postgres"]

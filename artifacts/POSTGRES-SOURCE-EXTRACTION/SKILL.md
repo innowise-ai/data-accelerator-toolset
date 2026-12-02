@@ -16,7 +16,11 @@ retry.
 This skill covers both sides: reading the source correctly, and reading it
 without being noticed. Its neighbour on the warehouse side is
 [dbt-incremental-strategy](../DBT-INCREMENTAL-STRATEGY/SKILL.md), which decides
-how the extracted rows are merged.
+how the extracted rows are merged. The decisions that do not depend on
+PostgreSQL, such as whether to extract incrementally at all, sizing an overlap
+from measured lateness, finding deletes and landing raw data so a replay never
+re-reads the source, are in
+[incremental-extraction-design](../INCREMENTAL-EXTRACTION-DESIGN/SKILL.md).
 
 ## Read only, unless someone confirms a write
 
