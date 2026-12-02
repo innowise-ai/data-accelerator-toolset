@@ -1,6 +1,6 @@
 {
   "id": "COMPLETION-VERIFICATION",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "source_path": "artifacts/COMPLETION-VERIFICATION",
   "applies_to": {},
   "strength": "on-demand",
@@ -11,7 +11,7 @@
     "summary": "Checks that work actually does what was asked before it is reported as finished.",
     "benefits": [
       "Requires observed command output before any claim that something passes",
-      "Separates passed, failed, skipped and never-run instead of merging them",
+      "Separates passed, failed, skipped and not run instead of merging them",
       "Checks the original request was met, not only that the code runs",
       "Reports what was not verified rather than leaving it implied"
     ]

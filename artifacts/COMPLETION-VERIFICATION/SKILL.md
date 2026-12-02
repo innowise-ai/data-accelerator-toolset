@@ -1,6 +1,6 @@
 ---
 name: completion-verification
-description: Confirming work is actually done before saying so - running the checks and reading the output, keeping passed/failed/skipped/never-run distinct, and reporting what was not verified. Use before reporting any task as done, fixed or passing.
+description: Confirming work is actually done before saying so - running the checks and reading the output, keeping passed/failed/skipped/not-run distinct, and reporting what was not verified. Use before reporting any task as done, fixed or passing.
 ---
 
 # Verifying work before reporting it done
@@ -75,6 +75,12 @@ both as verified, which is precisely the wrong inference.
 
 When a check could not run, say what stopped it. "Integration tests NOT RUN — require
 database credentials not present in this environment" is useful; silence is not.
+
+A test runner's `skipped` count is not this table's `SKIPPED`. A test someone marked
+to skip on purpose is `SKIPPED`. A test skipped by a condition such as a missing
+database, credential or service could not run here, and it is `NOT RUN`. Read the
+skip reasons before choosing the word, because the conditional skips are usually the
+integration tests that cover the change.
 
 ## Verify the requirement, not only the code
 

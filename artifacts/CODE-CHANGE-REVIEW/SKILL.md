@@ -163,9 +163,13 @@ Run the project's tests, linters and type checks against the change. Record the
 exact commands and what they returned.
 
 **Do not report a check as passing when you did not run it.** If the suite could not
-run — missing dependencies, no credentials, wrong environment — that is `SKIPPED`
-with a reason. A review that cannot distinguish "passed" from "never ran" is worse
-than no review, because it carries authority it did not earn.
+run — missing dependencies, no credentials, wrong environment — that is `NOT RUN`,
+with what stopped it. `SKIPPED` is only for a check you chose not to run, with the
+reason. The words are the ones
+[completion-verification](../COMPLETION-VERIFICATION/SKILL.md#keep-the-four-outcomes-distinct)
+defines: `SKIPPED` tells the reader someone decided, `NOT RUN` tells them the
+information is missing. A review that cannot distinguish "passed" from "never ran"
+is worse than no review, because it carries authority it did not earn.
 
 ## Write findings someone can act on
 
@@ -245,8 +249,8 @@ dismiss.
 ### Checks
 | Check | Result | Evidence |
 |-------|--------|----------|
-| Tests | PASS/FAIL/SKIPPED | command and outcome |
-| Lint / types | PASS/FAIL/SKIPPED | |
+| Tests | PASS/FAIL/SKIPPED/NOT RUN | command and outcome |
+| Lint / types | PASS/FAIL/SKIPPED/NOT RUN | |
 | Manual reasoning through failure paths | done / partial | |
 
 ### Findings

@@ -126,9 +126,13 @@ establishes an absence of defects.
 Run the repository's tests, lint, type checks and validation scripts. Record the
 exact commands and their outcomes.
 
-**Do not report a check as passed when it was skipped or unavailable.** `SKIPPED`
-is a real result and belongs in the table; a review whose reader cannot tell the
-difference between "passed" and "never ran" is worse than no review.
+**Do not report a check as passed when it did not run.** A check that could not run
+— no baseline, no contract, no access to the target — is `NOT RUN`, with what
+stopped it. `SKIPPED` is only for a check deliberately left out, with the reason.
+Both are real results and belong in the table, in the words
+[completion-verification](../COMPLETION-VERIFICATION/SKILL.md#keep-the-four-outcomes-distinct)
+defines; a review whose reader cannot tell the difference between "passed" and
+"never ran" is worse than no review.
 
 ## The report
 
@@ -145,11 +149,11 @@ difference between "passed" and "never ran" is worse than no review.
 ### Checks
 | Check | Result | Evidence |
 |-------|--------|----------|
-| Schema / contract | PASS/FAIL/SKIPPED | |
-| Row accounting | PASS/FAIL/SKIPPED | |
-| Key uniqueness | PASS/FAIL/SKIPPED | |
-| Baseline drift | PASS/FAIL/SKIPPED | |
-| Repository tests | PASS/FAIL/SKIPPED | |
+| Schema / contract | PASS/FAIL/SKIPPED/NOT RUN | |
+| Row accounting | PASS/FAIL/SKIPPED/NOT RUN | |
+| Key uniqueness | PASS/FAIL/SKIPPED/NOT RUN | |
+| Baseline drift | PASS/FAIL/SKIPPED/NOT RUN | |
+| Repository tests | PASS/FAIL/SKIPPED/NOT RUN | |
 
 ### Findings
 | Severity | Finding | Evidence | Action |
