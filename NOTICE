@@ -389,8 +389,8 @@ Upstream:  https://github.com/Unknown-333/awesome-data-engineering-skills (commi
 Licence:   Apache License 2.0, as modified by the upstream repository (see below)
 Copyright: Copyright 2026 awesome-data-engineering-skills contributors
 
-Six skills were adapted into artifacts in this catalog, one of them with one
-section of a reference file of a seventh skill used as an additional source.
+Seven skills were adapted into artifacts in this catalog, one of them with one
+section of a reference file of an eighth skill used as an additional source.
 
 About the licence: the repository's LICENSE file is the Apache License 2.0 with
 parts removed, which is why GitHub reports it as NOASSERTION. Section 4(d), the
@@ -514,11 +514,43 @@ Apache Iceberg, Apache Avro, Confluent Schema Registry, Apache Spark, Trino, dbt
 PostgreSQL, Snowflake and BigQuery documentation, and INSERT BY NAME was run on
 DuckDB 1.4.
 
+INCREMENTAL-EXTRACTION-DESIGN: upstream's skill is a short workflow checklist,
+three patterns and a list of pitfalls. The artifact keeps its subjects: the
+choice between a full snapshot, a watermark and change data capture, a
+trustworthy watermark that is stored and resumed from, an overlap window for
+late updates made safe by an idempotent load, deletes that a watermark cannot
+see, landing raw data immutably so a replay does not re-pull the source, API
+cursor pagination, backoff with jitter on 429 and 5xx, checkpoints mid-stream
+and count checks, and managed EL tools against custom code, rewritten as prose
+that explains why each one matters. Two statements were corrected rather than
+carried over. Upstream offers a monotonic sequence as a trustworthy alternative
+to `updated_at`; sequence values are allocated at insert and can commit out of
+order, so the artifact gives them the same commit lag and overlap as a
+timestamp, and names log positions as the commit-ordered option. Upstream's
+overlap example reads every column with a fixed three-day overlap; the artifact
+lists columns and sizes the overlap from measured lateness. Upstream's CDC
+pattern was not carried over; change data capture is named as an option only.
+Content was added that upstream does not contain, including the full snapshot
+as the default and the snapshot comparison, SQL Server Change Tracking and its
+minimum valid version, MySQL's ON UPDATE CURRENT_TIMESTAMP rules, SQL Server
+MIN_ACTIVE_ROWVERSION, Oracle ORA_ROWSCN, precision, time zone and clock skew
+traps, proving a watermark by comparing a closed day's keys and hashes, storing
+the position only after the data lands and keeping its history, the scheduler
+interval as an alternative to stored state, deduplication by source version
+rather than load time, the trap of a key reconciliation that marks rows
+inserted between its two reads, sources that truncate and reload, replaceable
+raw batches, offset paging, result caps of search endpoints, Retry-After and a
+shared rate limiter, expiring cursors, the ways a pull ends early while looking
+complete, incremental loading of files, the questions to ask of a managed
+tool, a review table and five verification runs. Engine statements were checked
+against the MySQL, SQL Server, Oracle Database and Snowflake documentation.
+
 Artifacts derived from this source:
 
   AIRFLOW-RUN-FAILURE-DIAGNOSIS <- skills/debugging-airflow-pipelines
   BACKFILL-PLANNING          <- skills/designing-backfills-and-replays
   IDEMPOTENT-WRITE-DESIGN    <- skills/writing-idempotent-transformations
+  INCREMENTAL-EXTRACTION-DESIGN <- skills/building-ingestion-pipelines
   MEDALLION-LAYER-BOUNDARIES <- skills/designing-medallion-architecture
   SCHEMA-EVOLUTION-PLANNING  <- skills/handling-schema-evolution
   SPARK-JOB-TUNING <- skills/optimizing-pyspark-jobs

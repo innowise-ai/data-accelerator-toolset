@@ -180,6 +180,10 @@
   "Data engineering",
   "Pipelines, SQL and data safety"
  ],
+ "INCREMENTAL-EXTRACTION-DESIGN": [
+  "Data engineering",
+  "Pipelines, SQL and data safety"
+ ],
  "BACKFILL-PLANNING": [
   "Data engineering",
   "Pipelines, SQL and data safety"

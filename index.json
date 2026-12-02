@@ -674,6 +674,30 @@
       }
     },
     {
+      "id": "INCREMENTAL-EXTRACTION-DESIGN",
+      "version": "0.1.0",
+      "source_path": "artifacts/INCREMENTAL-EXTRACTION-DESIGN",
+      "applies_to": {},
+      "strength": "on-demand",
+      "topics": ["ingestion", "data-quality"],
+      "scope": "project",
+      "requires": {
+        "access": ["Read access to the source (database, API or file location) and to the raw landing tables, to compare a closed window's keys and counts"]
+      },
+      "presentation": {
+        "name": "Extract incrementally from any source without missing late or deleted rows",
+        "summary": "Designs or reviews the extract step of an ingestion pipeline from a database, an API, files or a SaaS tool: the extraction mode, a watermark proven trustworthy, an overlap for late changes, delete handling, immutable raw landing, and API paging, retries and completeness checks.",
+        "benefits": [
+          "Chooses between a full snapshot, a watermark and change data capture for each table",
+          "Checks that the watermark moves on every write, in commit order and with a tie-breaker, and stores it only after the data lands",
+          "Sizes an overlap window from measured lateness and makes the repeated rows harmless",
+          "Finds the deletes a watermark cannot see, by soft delete, key reconciliation or change data capture",
+          "Pages, retries and checkpoints API pulls so a partial pull is never recorded as complete",
+          "Lists what to check before relying on Fivetran, Airbyte or a similar tool"
+        ]
+      }
+    },
+    {
       "id": "KPI-DEFINITION-BUILDING",
       "version": "0.1.0",
       "source_path": "artifacts/KPI-DEFINITION-BUILDING",
@@ -841,7 +865,7 @@
     },
     {
       "id": "POSTGRES-SOURCE-EXTRACTION",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "source_path": "artifacts/POSTGRES-SOURCE-EXTRACTION",
       "applies_to": {
         "frameworks": ["postgres"]
