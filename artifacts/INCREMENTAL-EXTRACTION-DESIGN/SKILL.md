@@ -98,8 +98,8 @@ updates the table without touching the column produces changes the extraction
 never sees. Read the triggers and column defaults, and ask the owners who else
 writes the table. MySQL's `ON UPDATE CURRENT_TIMESTAMP` fires only when some
 other column's value actually changes, and a statement that sets the column
-itself writes whatever value it gives. A soft delete must move the watermark too, or it is
-invisible.
+itself writes whatever value it gives. A soft delete must move the watermark
+too, or it is invisible.
 
 **It is in commit order, or the job stops short of now.** Most timestamps are
 taken when a statement or transaction starts, but the row becomes visible when
@@ -143,9 +143,9 @@ are exactly the ones such a filter hides. A key that never landed is an insert
 the extraction missed; a hash that differs from the latest landed version is an
 update it missed, unless the row changed again after the moment of the read
 (the later landed version then has a watermark past it). On a large table,
-compare a range of keys rather than all of them.
-Run this once before trusting a new extraction, and on a schedule afterwards if
-the source has writers you do not control.
+compare a range of keys rather than all of them. Run this once before trusting
+a new extraction, and on a schedule afterwards if the source has writers you do
+not control.
 
 ## Store the position only after the data lands
 
