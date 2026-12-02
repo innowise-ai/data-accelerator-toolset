@@ -142,7 +142,9 @@ move or remove it as part of this workflow.
 
 Report the adapted files, the useful bindings added, any skipped skills and open
 questions. Distinguish content validation from actual command execution. Leave
-changes uncommitted for review.
+changes uncommitted for review. This holds when the adaptation runs as a plan
+through [plan-execution](../PLAN-EXECUTION/SKILL.md) too: it overrides that
+skill's commit after each step.
 
 End the report with what the adaptation means for the installer, in plain terms,
 because nothing else will tell the user:

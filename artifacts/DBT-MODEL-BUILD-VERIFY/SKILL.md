@@ -46,6 +46,13 @@ assuming its shape:
 dbt show --select stg_orders --limit 10
 ```
 
+**If the model holds personal data, select keys and safe columns only.** Rows that
+`dbt show` prints land in the agent's context, and that context is sent to a model
+provider (see
+[sensitive-data-handling](../SENSITIVE-DATA-HANDLING/SKILL.md#where-it-must-never-arrive)).
+On such a model, select the key and the columns you are checking, or aggregate.
+Never `select *`, and never a bare `dbt show --select`, which returns every column.
+
 ## Build, do not compile
 
 ```bash
@@ -115,6 +122,7 @@ error itself.
 
 - Declaring done after `dbt compile`, without ever running the model
 - Reading the build's exit code and not the data it produced
+- Printing whole rows of a model that holds personal data to check its shape
 - Writing SQL before reading how the project's existing models are written
 - Assuming the table exists because the `.sql` file exists
 - Adjusting SQL repeatedly against the same error instead of reassessing the approach

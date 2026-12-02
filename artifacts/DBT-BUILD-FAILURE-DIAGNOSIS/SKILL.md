@@ -1,6 +1,6 @@
 ---
 name: dbt-build-failure-diagnosis
-description: Diagnosing dbt failures - read the compiled SQL, suspect upstream before the current model, and know when to stop patching. Use when dbt run, build or test fails with an error.
+description: Diagnosing dbt failures - read the compiled SQL, suspect upstream before the current model, and know when to stop patching. Use when dbt run, build or test fails with an error; for wrong data from a build that succeeded, use data-incident-tracing.
 ---
 
 # Debugging dbt errors
@@ -52,6 +52,13 @@ assumes. A renamed column in staging produces an error in every downstream model
 once, and fixing them one at a time by patching each downstream `select` spreads
 the damage instead of repairing it.
 
+**If the model holds personal data, select keys and safe columns only.** Rows that
+`dbt show` prints land in the agent's context, and that context is sent to a model
+provider (see
+[sensitive-data-handling](../SENSITIVE-DATA-HANDLING/SKILL.md#where-it-must-never-arrive)).
+On such a model, select the key and the columns you are checking, or aggregate.
+Never `select *`, and never a bare `dbt show --select`, which returns every column.
+
 ## Common causes
 
 | Symptom | Usual cause | Fix |
@@ -61,33 +68,19 @@ the damage instead of repairing it.
 | Type mismatch | Implicit cast the warehouse will not make | Explicit `cast(...)` |
 | Division by zero | Unguarded denominator | `nullif(denominator, 0)` |
 | Jinja error | Unbalanced delimiters, or a macro arity change | Compare against the macro definition |
-| Test fails after a green build | The SQL ran; the data is wrong | Query the failing rows, do not weaken the test |
+| A test fails after the models built | The SQL ran; the data is wrong | Query the failing rows, do not weaken the test |
 
-## For wrong output, look at the data first
+## A green build with wrong output is not a build failure
 
-When the complaint is "the numbers are wrong" rather than an exception, the
-temptation is to re-read the SQL until the bug appears. Query the data instead:
-
-```bash
-# What does the distribution look like?
-dbt show --inline "
-  select status, count(*)
-  from {{ ref('fct_orders') }}
-  group by 1 order by 2 desc
-"
-
-# Is one known row right?
-dbt show --inline "
-  select * from {{ ref('fct_orders') }} where order_id = 1042
-"
-```
-
-Find a specific wrong row before theorising. "Every row is duplicated" points at a
-join; "the total is right but the breakdown is wrong" points at a grouping; "only
-recent rows are wrong" points at an incremental filter. Each of those sends you to
-a different part of the model, and guessing between them is what makes this slow.
+When the build succeeded and the numbers are wrong, there is no error to diagnose:
+use [data-incident-tracing](../DATA-INCIDENT-TRACING/SKILL.md), which stays
+read-only until the cause is proven and leaves the fix to the user.
 
 ## Rebuild, then check downstream
+
+This is for a build that failed, and it runs against a dev target or in CI.
+Rebuilding in production changes data other people read, so there it is a fix,
+and it waits for the user's approval.
 
 ```bash
 dbt build --select my_model
@@ -135,3 +128,4 @@ did you edit the test?
 - Treating a green `dbt compile` as a verified fix
 - Weakening or deleting a test to make it pass
 - Patching downstream models one by one for a single upstream rename
+- Rebuilding a production model as part of the diagnosis, before the user approves the fix
