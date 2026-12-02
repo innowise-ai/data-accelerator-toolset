@@ -1,6 +1,6 @@
 {
   "id": "DATA-QUALITY-CONTROLS",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "source_path": "artifacts/DATA-QUALITY-CONTROLS",
   "applies_to": {},
   "strength": "on-demand",

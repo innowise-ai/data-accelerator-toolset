@@ -200,6 +200,10 @@
   "Data engineering",
   "Pipelines, SQL and data safety"
  ],
+ "PIPELINE-OBSERVABILITY-DESIGN": [
+  "Data engineering",
+  "Pipelines, SQL and data safety"
+ ],
  "PIPELINE-OUTPUT-REVIEW": [
   "Data engineering",
   "Pipelines, SQL and data safety"

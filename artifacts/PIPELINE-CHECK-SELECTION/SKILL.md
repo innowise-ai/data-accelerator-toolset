@@ -72,6 +72,8 @@ sample. Pinned and versioned is the entire point.
 meaningful slice over time, plus freshness, duration, cost and retry rates. Alert on
 a documented deviation from a versioned baseline. An alert on an arbitrary threshold
 with no owner gets muted within a month, which is worse than not having it.
+Building this layer, from SLAs to alerts that name an owner, is
+[pipeline-observability-design](../PIPELINE-OBSERVABILITY-DESIGN/SKILL.md).
 
 **Layer 5** — one or a few pinned cases with an explicit expected outcome, through
 the real deployment path, with least-privilege test data and isolated state. It

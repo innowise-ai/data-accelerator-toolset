@@ -389,8 +389,8 @@ Upstream:  https://github.com/Unknown-333/awesome-data-engineering-skills (commi
 Licence:   Apache License 2.0, as modified by the upstream repository (see below)
 Copyright: Copyright 2026 awesome-data-engineering-skills contributors
 
-Six skills were adapted into artifacts in this catalog, one of them with one
-section of a reference file of a seventh skill used as an additional source.
+Seven skills were adapted into artifacts in this catalog, one of them with one
+section of a reference file of an eighth skill used as an additional source.
 
 About the licence: the repository's LICENSE file is the Apache License 2.0 with
 parts removed, which is why GitHub reports it as NOASSERTION. Section 4(d), the
@@ -514,12 +514,40 @@ Apache Iceberg, Apache Avro, Confluent Schema Registry, Apache Spark, Trino, dbt
 PostgreSQL, Snowflake and BigQuery documentation, and INSERT BY NAME was run on
 DuckDB 1.4.
 
+PIPELINE-OBSERVABILITY-DESIGN: upstream's skill is a short checklist of the four
+signals (freshness, volume, quality, run health), a five-step workflow, one
+freshness query and a list of pitfalls. The artifact keeps the four signals, an
+SLA for each dataset that drives decisions, stored run metrics, trailing
+baselines rather than fixed thresholds, alerts that name the dataset, the breach,
+the blast radius, a runbook and an owner, grouping and deduplication, and the
+point that every job succeeding does not mean the data is fine, rewritten as
+prose that explains why each one matters. Upstream's volume check compares a
+day with the mean of the previous days; the artifact uses the median of the same
+weekday instead, because one outage day pulls a mean for weeks and a weekly
+pattern makes every Monday an anomaly against the average of the week, and adds
+a minimum history and an absolute floor. Upstream's freshness query was not
+carried over, and of its list of tools only the open-source ones are named; the
+list included a paid product, which this catalog does not assume. Content was added that upstream does not contain,
+including choosing the datasets with their readers, setting the SLA from when
+the reader needs the data rather than when the pipeline finishes, recording "no
+SLA agreed" instead of guessing one, the two clocks of freshness, quiet periods
+and late-arriving data, running freshness checks outside the pipeline they
+watch, volume in both directions and zero rows, quality as a rate, a run metrics
+table written on failure as well as success and keyed for idempotent writes,
+existing sources of run history in dbt and Airflow, replaying a rule against
+history before enabling it, resetting a baseline after an expected change,
+grouping alerts by lineage and alerting after the last retry, tuning by whether
+anyone acted on an alert, and the Airflow 3 replacement of SLAs by Deadline
+Alerts. The baseline query was run on DuckDB 2.0, and the dbt and Airflow
+statements were checked against their documentation.
+
 Artifacts derived from this source:
 
   AIRFLOW-RUN-FAILURE-DIAGNOSIS <- skills/debugging-airflow-pipelines
   BACKFILL-PLANNING          <- skills/designing-backfills-and-replays
   IDEMPOTENT-WRITE-DESIGN    <- skills/writing-idempotent-transformations
   MEDALLION-LAYER-BOUNDARIES <- skills/designing-medallion-architecture
+  PIPELINE-OBSERVABILITY-DESIGN <- skills/implementing-pipeline-observability
   SCHEMA-EVOLUTION-PLANNING  <- skills/handling-schema-evolution
   SPARK-JOB-TUNING <- skills/optimizing-pyspark-jobs
                       skills/optimizing-sql-queries/references/ENGINES.md

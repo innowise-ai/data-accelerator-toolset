@@ -1,6 +1,6 @@
 {
   "id": "PIPELINE-CHECK-SELECTION",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "source_path": "artifacts/PIPELINE-CHECK-SELECTION",
   "applies_to": {},
   "strength": "on-demand",
