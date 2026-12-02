@@ -204,6 +204,28 @@
       "Даёт порядок действий на случай, если тест упал"
     ]
   },
+  "DBT-SLIM-CI-SETUP": {
+    "v": "0.1.0",
+    "req": {
+      "tools": [
+        "dbt Core CLI с адаптером warehouse, который использует проект",
+        "SQLFluff с sqlfluff-templater-dbt",
+        "CI-система, которая запускается на pull request"
+      ],
+      "access": [
+        "CI-роль в warehouse, которая может создавать и удалять схемы ci_pr_ в CI-базе и читать production-объекты, на которые идёт defer, без права записи в production",
+        "Доступ на чтение к месту, куда production-задача публикует manifest.json"
+      ]
+    },
+    "n": "Настройка dbt CI, который собирает только то, что изменил pull request",
+    "sum": "Настраивает Slim CI для проекта dbt: сначала дешёвые проверки, затем state:modified+ с defer на production в отдельной схеме для каждого pull request.",
+    "b": [
+      "Упорядочивает проверки по стоимости, чтобы сломанный ref падал за секунды без warehouse",
+      "Собирает только изменённые модели и их потомков, остальное читает из production",
+      "Замечает устаревший production manifest, пока из-за него CI не проверил не те модели",
+      "Даёт каждому pull request свою схему и удаляет её, когда pull request закрыт"
+    ]
+  },
   "DOCKER-COMPOSE-LOCAL-STACK": {
     "v": "0.1.1",
     "req": {

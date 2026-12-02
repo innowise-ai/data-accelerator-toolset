@@ -501,6 +501,38 @@
       }
     },
     {
+      "id": "DBT-SLIM-CI-SETUP",
+      "version": "0.1.0",
+      "source_path": "artifacts/DBT-SLIM-CI-SETUP",
+      "applies_to": {
+        "frameworks": ["dbt"]
+      },
+      "strength": "on-demand",
+      "topics": ["testing", "development-process"],
+      "scope": "project",
+      "requires": {
+        "tools": [
+          "dbt Core CLI with the project's warehouse adapter",
+          "SQLFluff with sqlfluff-templater-dbt",
+          "A CI system that runs on pull requests"
+        ],
+        "access": [
+          "A CI warehouse role that can create and drop ci_pr_ schemas in a CI database and read the production relations it defers to, with no write access to production",
+          "Read access to where the production job publishes manifest.json"
+        ]
+      },
+      "presentation": {
+        "name": "Set up dbt CI that builds only what a pull request changed",
+        "summary": "Sets up Slim CI for a dbt project: cheap checks first, then state:modified+ deferred to production in a schema per pull request.",
+        "benefits": [
+          "Orders checks by cost, so a broken ref fails in seconds without the warehouse",
+          "Builds only changed models and their children, reading the rest from production",
+          "Detects a stale production manifest before it makes CI check the wrong models",
+          "Gives each pull request its own schema and drops it when the pull request closes"
+        ]
+      }
+    },
+    {
       "id": "DOCKER-COMPOSE-LOCAL-STACK",
       "version": "0.1.1",
       "source_path": "artifacts/DOCKER-COMPOSE-LOCAL-STACK",
