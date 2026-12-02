@@ -1,6 +1,6 @@
 ---
 name: pipeline-output-review
-description: Reviewing what a pipeline run actually produced - row accounting, contracts, drift against a baseline, and why a green test suite does not settle the question. Use after a pipeline run, backfill or change, before trusting its output.
+description: Reviewing what a pipeline run actually produced - freshness of its input, row accounting, contracts, reconciliation with the source, drift against a baseline, and why a green test suite does not settle the question. Use after a pipeline run, backfill or change, before trusting its output.
 ---
 
 # Reviewing pipeline output
@@ -12,7 +12,17 @@ that triggers it.
 
 This is the review of the data itself, after a change or a run.
 [dbt-model-testing](../DBT-MODEL-TESTING/SKILL.md) covers assertions declared ahead
-of time in the project; this covers looking at what came out.
+of time in the project, and
+[data-quality-controls](../DATA-QUALITY-CONTROLS/SKILL.md) the checks built to run
+on every load; this covers looking at what came out, once.
+
+## Check that the run read current data
+
+Before counting anything, confirm the input was what the run was meant to read:
+the latest load timestamp of each source table against the window the run
+covers. A run on yesterday's input succeeds, passes every check below, and
+reproduces yesterday's numbers under today's date. Nothing else in this review
+catches it, because every other check looks at the rows that are there.
 
 ## Collect the inputs first, and name the gaps
 
@@ -63,9 +73,25 @@ These have right answers, so check them before anything statistical:
 | Referential integrity | Child rows outlived their parent |
 | Enumerations and ranges | A new source value appeared |
 | Timestamp ordering, partition coverage | A window was missed, or a backfill overlapped |
+| Latest load timestamp per input | The run read a source that had stopped |
 
 Key uniqueness is the one to run first. It is cheap, and duplicates are the defect
 most likely to be mistaken for real growth.
+
+## Reconcile totals with the source
+
+Where the totals are what people use, such as amounts or counts reported outside
+the team, compare the row count and the sum of each key measure between source
+and output for the same window, per day and per segment. Row accounting proves no
+row vanished inside the pipeline; this proves the pipeline read everything the
+source had and did not change the amounts on the way, which row-level checks
+cannot see because each row on its own is valid. Count the same window on both
+sides: a source counted by business date against an output counted by load date
+differs by the late rows every day.
+
+A matching total is necessary, not sufficient, for the reason given under row
+accounting: errors in opposite directions cancel. Reconcile per slice, not only
+overall.
 
 ## Rejection funnels
 
@@ -146,7 +172,9 @@ difference between "passed" and "never ran" is worse than no review.
 | Check | Result | Evidence |
 |-------|--------|----------|
 | Schema / contract | PASS/FAIL/SKIPPED | |
+| Input freshness | PASS/FAIL/SKIPPED | |
 | Row accounting | PASS/FAIL/SKIPPED | |
+| Source reconciliation | PASS/FAIL/SKIPPED | |
 | Key uniqueness | PASS/FAIL/SKIPPED | |
 | Baseline drift | PASS/FAIL/SKIPPED | |
 | Repository tests | PASS/FAIL/SKIPPED | |
@@ -170,6 +198,6 @@ difference between "passed" and "never ran" is worse than no review.
 contract is missing. Reaching for `PASS` because nothing visibly broke is how a
 review becomes a rubber stamp.
 
-Treat unexplained row loss, key duplication, broken accounting and cross-output
-inconsistency as blockers. Keep code correctness, contract correctness and business
+Treat stale input, unexplained row loss, key duplication, broken accounting, totals
+that do not reconcile with the source and cross-output inconsistency as blockers. Keep code correctness, contract correctness and business
 semantics separate in the findings — they have different owners and different fixes.

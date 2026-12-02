@@ -389,8 +389,10 @@ Upstream:  https://github.com/Unknown-333/awesome-data-engineering-skills (commi
 Licence:   Apache License 2.0, as modified by the upstream repository (see below)
 Copyright: Copyright 2026 awesome-data-engineering-skills contributors
 
-Six skills were adapted into artifacts in this catalog, one of them with one
-section of a reference file of a seventh skill used as an additional source.
+Seven skills were used as sources for artifacts in this catalog. Six were each
+adapted into an artifact of their own, one of them with one section of a
+reference file of an eighth skill used as an additional source. The seventh was
+used to extend three existing artifacts.
 
 About the licence: the repository's LICENSE file is the Apache License 2.0 with
 parts removed, which is why GitHub reports it as NOASSERTION. Section 4(d), the
@@ -514,10 +516,40 @@ Apache Iceberg, Apache Avro, Confluent Schema Registry, Apache Spark, Trino, dbt
 PostgreSQL, Snowflake and BigQuery documentation, and INSERT BY NAME was run on
 DuckDB 1.4.
 
+DATA-QUALITY-CONTROLS, DBT-MODEL-TESTING and PIPELINE-OUTPUT-REVIEW: upstream's
+skill is a short checklist of six quality dimensions, a five-step workflow, one
+example each for Great Expectations and Soda, and a list of pitfalls. These
+artifacts existed before and were extended with it, not created from it. They
+keep the six dimensions as a coverage map, checking at the entry, deciding warn
+or block by business impact, routing failures to an owner with the failing rows,
+source-to-target reconciliation, freshness as the most often missed dimension
+and baselines in place of fixed thresholds on seasonal data, rewritten as prose
+that explains why each one matters. Two things were changed rather than carried
+over. Upstream compares a day's row count with the trailing average; the
+artifacts compare it with the median of the same weekday and leave failed loads
+out of the history, because one bad day moves the average and a weekly pattern
+makes yesterday the wrong comparison. Upstream's Great Expectations example uses
+the validator interface of releases before GX Core 1.0; the artifacts use the
+1.x API and split blocking and warning expectations into separate suites.
+Content was added that upstream does not contain, including measuring freshness
+from the data rather than the job and running it on its own schedule, which
+problems belong at the entry and which at the outputs, warning and blocking bands
+on one check, the state a block must leave behind, a check results table that
+doubles as the baseline history, same-window and documented-filter rules for
+reconciliation, a dbt generic test for volume against the weekday median with
+warn and error severities, warn_if and error_if with stored failures, and input
+freshness and source reconciliation in the review of a pipeline run. Tool
+statements were checked against the dbt, Great Expectations and Soda Core
+documentation and sources, and the dbt examples were run on dbt 1.12 with
+DuckDB.
+
 Artifacts derived from this source:
 
   AIRFLOW-RUN-FAILURE-DIAGNOSIS <- skills/debugging-airflow-pipelines
   BACKFILL-PLANNING          <- skills/designing-backfills-and-replays
+  DATA-QUALITY-CONTROLS      <- skills/implementing-data-quality-checks
+  DBT-MODEL-TESTING          <- skills/implementing-data-quality-checks
+  PIPELINE-OUTPUT-REVIEW     <- skills/implementing-data-quality-checks
   IDEMPOTENT-WRITE-DESIGN    <- skills/writing-idempotent-transformations
   MEDALLION-LAYER-BOUNDARIES <- skills/designing-medallion-architecture
   SCHEMA-EVOLUTION-PLANNING  <- skills/handling-schema-evolution

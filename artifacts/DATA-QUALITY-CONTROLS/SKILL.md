@@ -1,27 +1,32 @@
 ---
 name: data-quality-controls
-description: Building data quality controls into a pipeline - a structural check that stops a batch, record-level validation that quarantines failing records with a readable reason and resolves them on a passing rerun, a comparison of the next publish against the last published state, and quality scores per source and per processing stage. Use when designing, building or changing validation rules, a quarantine or failure queue, a pre-publish change report, release thresholds or an approval gate, or quality KPIs compared across sources. Not for reviewing one run's output or choosing tests for a single change.
+description: Building data quality controls into a pipeline - table checks across freshness, volume, schema, completeness, integrity and validity with a warn-or-block decision per check, a structural check that stops a batch, record-level validation that quarantines failing records with a readable reason and resolves them on a passing rerun, a comparison of the next publish against the last published state, source-to-target reconciliation, and quality scores per source and per processing stage. Use when designing, building or changing validation rules, freshness or volume checks, which failures stop a pipeline, a quarantine or failure queue, a pre-publish change report, release thresholds or an approval gate, or quality KPIs compared across sources, with dbt, Great Expectations, Soda or plain code. Not for reviewing one run's output or choosing tests for a single change.
 ---
 
 # Building data quality controls
 
 A pipeline that only has tests can answer one question: did this run pass? The
-controls described here answer the three questions that matter once data comes
+controls described here answer the four questions that matter once data comes
 from sources you do not control:
 
-1. **Which records are wrong, and why?** Failing records are stopped at the
+1. **Did the data arrive, whole and on time?** Checks on each table, across six
+   dimensions from freshness to the spread of values, decide whether a load goes
+   on, stops, or goes on with a warning to someone who will act on it.
+2. **Which records are wrong, and why?** Failing records are stopped at the
    boundary into the next stage and kept, with a readable reason, in a quarantine
    that the source can act on. Everything valid carries on.
-2. **What is about to change?** Before data is published, the next state is
+3. **What is about to change?** Before data is published, the next state is
    compared with the last published one, so a mass deletion or an implausible
    jump is seen before users see it.
-3. **How good is each source?** Quality measures computed the same way for every
+4. **How good is each source?** Quality measures computed the same way for every
    source and every stage, so sources can be compared with each other and the
    effect of each processing stage can be measured.
 
-They are worth building in that order. Quarantine protects published data from
-the first day. The change comparison needs a history of published states, and the
-scores need both that history and settled definitions of what is measured.
+They are worth building in that order. Table checks need only a query and a
+threshold, so they can run on every table from the first day. Quarantine protects
+published data from bad records once the record rules and keys are settled. The
+change comparison needs a history of published states, and the scores need both
+that history and settled definitions of what is measured.
 
 This skill covers designing and building these controls. Its neighbours:
 
@@ -41,14 +46,17 @@ This skill covers designing and building these controls. Its neighbours:
 
 | Building | Read |
 |---|---|
+| Table checks: the six dimensions, where checks run, warn or block, failure routing, reconciliation with the source, baseline thresholds | [references/table-checks.md](references/table-checks.md) |
 | Structural checks, record validation, the quarantine table, reruns | [references/quarantine.md](references/quarantine.md) |
 | The comparison before publish, thresholds, bundled releases, an approval gate | [references/release-diff.md](references/release-diff.md) |
 | Quality measures per source and stage, comparison across sources, sharing them | [references/scorecard.md](references/scorecard.md) |
 | Any of these on a dbt project | [references/dbt.md](references/dbt.md) as well |
 | Any of these in Python pipeline code | [references/python.md](references/python.md) as well |
+| Table checks with Great Expectations or Soda, on a pipeline without dbt | [references/check-tools.md](references/check-tools.md) |
 
-The rest of this file is what all three parts share. Settle it before building
-any of them, because changing it afterwards means rebuilding all three.
+The rest of this file is what the parts share. Settle it before building any of
+them, because changing it afterwards means rebuilding all of them. Table checks
+use only the batch and stage keys, so they can start before the rest is settled.
 
 ## One set of keys for everything
 
@@ -77,7 +85,7 @@ addresses. Write the hierarchy down before writing any rule, because it decides
 what happens when a record fails (see
 [references/quarantine.md](references/quarantine.md)).
 
-## Two kinds of failure, kept apart
+## Kinds of failure, kept apart
 
 **A structural failure** is a problem with the delivery itself: a column that was
 there last time is missing, a column is renamed, a type or date format changes,
@@ -85,11 +93,17 @@ the encoding or delimiter changes. **A content failure** is a problem with a
 record: a required value is empty, a number is out of range, a reference points
 at nothing.
 
-They need different handling, and mixing them causes the worst false alarm these
-controls can raise. If a source drops a column and the pipeline carries on, every
-record fails the rule on that field, the quarantine fills with thousands of
-identical entries, and the change comparison reports the field removed from every
-record. All of it is true and none of it is useful: the problem is one missing
+A third kind belongs to the table or the batch as a whole: it is late, it has only
+a fifth of its usual rows, its totals do not match the source. No single record is
+wrong, so no record rule can catch it; that is what the table checks are for, and
+each of them is set to warn or to block (see
+[references/table-checks.md](references/table-checks.md)).
+
+The first two need different handling, and mixing them causes the worst false
+alarm these controls can raise. If a source drops a column and the pipeline
+carries on, every record fails the rule on that field, the quarantine fills with
+thousands of identical entries, and the change comparison reports the field
+removed from every record. All of it is true and none of it is useful: the problem is one missing
 column, and it is an engineering problem, not a data problem the source owner can
 fix record by record.
 
@@ -122,6 +136,7 @@ one, explain the trade-off, and record the answer next to the configuration:
 
 | Decision | Options |
 |---|---|
+| A failing table check | Block the load and everything downstream, or warn an owner and carry on; decided per check by what a wrong number costs against a late one |
 | An unexpected extra column in a delivery | Stop the batch, or warn and continue |
 | A parent whose children all fail | Publish the parent anyway, or require a minimum number of valid children |
 | A published record that fails in a later batch | Keep its last valid version published, or withdraw it |

@@ -1,6 +1,6 @@
 {
   "id": "PIPELINE-OUTPUT-REVIEW",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "source_path": "artifacts/PIPELINE-OUTPUT-REVIEW",
   "applies_to": {},
   "strength": "on-demand",
@@ -10,7 +10,9 @@
     "name": "Review the data a pipeline run actually produced",
     "summary": "Reviews the data a pipeline run actually produced, not just whether tests passed.",
     "benefits": [
+      "Confirms the run read current inputs before judging its output",
       "Reconciles row accounting so silently dropped rows surface",
+      "Reconciles totals with the source per day and segment for critical measures",
       "Checks keys, contracts and drift against a recorded baseline",
       "Reports INSUFFICIENT EVIDENCE instead of guessing a verdict"
     ]

@@ -179,3 +179,19 @@ statistic, better direction, target) and generate the computation with a macro,
 as for rules. Materialise the results incrementally, keyed by measure, segment,
 stage and batch, so each batch adds a point to the trend instead of replacing the
 last one.
+
+## Table checks
+
+The checks from [table-checks.md](table-checks.md) are ordinary dbt tests and
+source freshness, and
+[dbt-model-testing](../../DBT-MODEL-TESTING/SKILL.md) covers them: freshness
+scheduled apart from the build, a volume test against the same weekday's median,
+and `warn_if` and `error_if` for a warning band and a blocking band. Put the
+tests that block on sources and staging models, where a failure in `dbt build`
+stops the source before any mart reads it.
+
+dbt keeps no history of test results, and the baselines need one. After each
+invocation, load `target/run_results.json` into a results table: it has every
+test's unique id, status and number of failing rows. Keep the batch id with each
+row by passing it as a variable to the run, so a result can be joined to the
+quarantine and the comparison of the same batch.
