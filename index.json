@@ -1350,8 +1350,32 @@
       }
     },
     {
+      "id": "SNOWFLAKE-CORTEX-AGENT-REGRESSION-CHECK",
+      "version": "0.1.0",
+      "source_path": "artifacts/SNOWFLAKE-CORTEX-AGENT-REGRESSION-CHECK",
+      "applies_to": {
+        "frameworks": ["snowflake"]
+      },
+      "strength": "on-demand",
+      "topics": ["testing", "data-quality"],
+      "scope": "project",
+      "requires": {
+        "access": ["A Snowflake connection the agent can run SQL through", "A role with the same privileges as the agent's users: a Cortex database role such as SNOWFLAKE.CORTEX_AGENT_USER, USAGE on the agent, and what the agent's tools need, including SELECT on the semantic view and its base tables"]
+      },
+      "presentation": {
+        "name": "Check a Cortex agent for regressions before a change ships",
+        "summary": "Runs a fixed question set against a Cortex agent before and after a change and reports, per question, what got worse, what got better and what cannot be judged.",
+        "benefits": [
+          "Keeps a question set from real user questions next to the agent definition, with a checkable expectation for each",
+          "Compares the old and the changed version per question instead of judging whether answers look plausible",
+          "Separates platform errors such as missing grants or a broken semantic view from fluent wrong answers",
+          "Lists questions without a confirmed expected answer for the business owner instead of counting them as passed"
+        ]
+      }
+    },
+    {
       "id": "SNOWFLAKE-SEMANTIC-VIEW-DRIFT",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "source_path": "artifacts/SNOWFLAKE-SEMANTIC-VIEW-DRIFT",
       "applies_to": {
         "frameworks": ["snowflake"]
