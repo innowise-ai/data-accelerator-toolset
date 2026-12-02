@@ -1,6 +1,6 @@
 {
   "id": "DBT-MODEL-TESTING",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "source_path": "artifacts/DBT-MODEL-TESTING",
   "applies_to": {
     "frameworks": ["dbt"]

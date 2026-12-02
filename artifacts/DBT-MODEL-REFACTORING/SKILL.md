@@ -59,6 +59,17 @@ Row count alone is weak — a refactor can preserve the count while corrupting v
 A handful of aggregates over the key columns catches far more, and costs one query.
 Save the numbers somewhere you can read them afterwards.
 
+Then keep a copy of the output itself in your dev schema, so the proof below has
+rows to compare against. Run it in the warehouse client, against the dev target
+only:
+
+```sql
+create table <dev_schema>.my_model__before as
+select * from <dev_schema>.my_model;
+```
+
+Drop it once the refactor is merged.
+
 ## Change one thing at a time
 
 Each step: make one structural change, rebuild, compare against the recorded
@@ -96,7 +107,8 @@ minutes to the build.
 
 ## Prove the output is unchanged
 
-Run the same aggregates and compare against what you recorded:
+First the fast screen: run the same aggregates and compare against what you
+recorded.
 
 ```bash
 dbt show --inline "
@@ -108,6 +120,34 @@ dbt show --inline "
 Every number must match. A difference is a defect in the refactor until proven
 otherwise — the reflex to decide the new number looks more correct is how a
 refactor quietly becomes a behaviour change.
+
+Matching aggregates are not the proof. Two errors that cancel keep every total:
+revenue moved from one order to another leaves the row count, the key count and
+the sum exactly as they were. The proof is a row-level `except` in both
+directions, each of which must return zero:
+
+```bash
+dbt show --inline "
+  select count(*) as only_before from (
+    select * from <dev_schema>.my_model__before
+    except
+    select * from {{ ref('my_model') }}
+  ) d
+"
+dbt show --inline "
+  select count(*) as only_after from (
+    select * from {{ ref('my_model') }}
+    except
+    select * from <dev_schema>.my_model__before
+  ) d
+"
+```
+
+`except` is not symmetric: rows the refactor invented appear only in the second
+direction. It also matches columns by position, so if the refactor reordered
+columns, list them in the same order in both selects. Count the differences rather
+than printing them; when a count is not zero, select the keys of the differing
+rows to find them, which keeps personal data out of the agent's context.
 
 Then build the downstream set, which is what you were protecting all along:
 
@@ -135,7 +175,7 @@ that keep the old column until they have moved:
 - Changing a model before knowing what consumes it
 - `grep` for `ref()` instead of the dbt graph
 - Several structural changes between rebuilds
-- Comparing row counts only, then declaring equivalence
+- Comparing row counts or totals only, then declaring equivalence
 - Accepting a changed total because it looks more plausible
 - Extracting a CTE for length when it has one consumer
 - Writing a macro at the first occurrence

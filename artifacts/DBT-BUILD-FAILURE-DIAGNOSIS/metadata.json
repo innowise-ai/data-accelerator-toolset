@@ -1,6 +1,6 @@
 {
   "id": "DBT-BUILD-FAILURE-DIAGNOSIS",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "source_path": "artifacts/DBT-BUILD-FAILURE-DIAGNOSIS",
   "applies_to": {
     "frameworks": ["dbt"]
