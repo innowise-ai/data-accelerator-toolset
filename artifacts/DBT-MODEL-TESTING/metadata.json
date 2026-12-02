@@ -1,6 +1,6 @@
 {
   "id": "DBT-MODEL-TESTING",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "source_path": "artifacts/DBT-MODEL-TESTING",
   "applies_to": {
     "frameworks": ["dbt"]
@@ -13,8 +13,8 @@
     "access": ["Warehouse credentials in profiles.yml for a target the agent may build into"]
   },
   "presentation": {
-    "name": "Pick dbt schema tests for each column role",
-    "summary": "Picks dbt schema tests that catch real defects for each column role.",
+    "name": "Pick dbt data tests for each column role",
+    "summary": "Picks dbt data tests that catch real defects for each column role.",
     "benefits": [
       "Chooses tests by what the column is, not by habit",
       "Covers keys, relationships and accepted values where they matter",
