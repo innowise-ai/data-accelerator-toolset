@@ -71,6 +71,7 @@ explicitly when reviewing a suite.
 | Snapshot regenerated whenever it fails | The snapshot follows the bug |
 | `try/except` swallowing the failure | Cannot fail by construction |
 | Assertions loosened until the suite went green | Was a real test; is no longer |
+| Never executed: a file the runner does not collect, a skip marker left on for good | It is not in any run, so it can neither pass nor fail |
 
 The strongest check when reviewing: **change the implementation to something wrong,
 and see whether the suite notices.** Invert a condition, return a constant, skip the
@@ -141,7 +142,7 @@ When reviewing an existing suite:
 ### Ran
 | Command | Result |
 |---------|--------|
-| <exact command> | PASS / FAIL / SKIPPED - reason |
+| <exact command> | PASS / FAIL / SKIPPED / NOT RUN - reason |
 
 ### Coverage of behaviour
 | Behaviour | Tested | Notes |
@@ -162,9 +163,13 @@ When reviewing an existing suite:
 - <suites not run, environments unavailable, code not read>
 ```
 
-Keep `PASS`, `FAIL`, `SKIPPED` and never-run distinct. A suite that could not run is
-not a passing suite, and reporting it as one is the specific dishonesty this format
-exists to prevent.
+Keep `PASS`, `FAIL`, `SKIPPED` and `NOT RUN` distinct, as
+[completion-verification](../COMPLETION-VERIFICATION/SKILL.md#keep-the-four-outcomes-distinct)
+defines them. A suite that could not run is `NOT RUN`, not a passing suite, and
+reporting it as one is the specific dishonesty this format exists to prevent. A test
+that never executes in any run is a different thing: it is not a result of this run
+but a finding about the suite, and it goes under *Tests that would not catch a
+defect*.
 
 `INSUFFICIENT EVIDENCE` is correct when the suite could not be executed and the
 tests were only read. Reading tests catches tautologies; it does not catch flakiness

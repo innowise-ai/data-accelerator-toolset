@@ -208,11 +208,11 @@ Three traps:
   `ordered_at` falls below the watermark forever. Either use an ingestion timestamp
   as the watermark, or subtract a lookback window (`> max(ordered_at) - interval '3 days'`).
 
-Reach for incremental when a full rebuild is genuinely too slow. Below a few million
-rows, `table` is simpler, always correct, and immune to every trap above.
-
-For choosing between the strategies, verifying a `unique_key`, and handling schema
-drift, see [dbt-incremental-strategy](../DBT-INCREMENTAL-STRATEGY/SKILL.md).
+Reach for incremental only when a full rebuild costs too much for how often the
+model runs; until then `table` is simpler, always correct, and immune to every trap
+above. [dbt-incremental-strategy](../DBT-INCREMENTAL-STRATEGY/SKILL.md) owns that
+decision, and covers choosing between the strategies, verifying a `unique_key`, and
+handling schema drift.
 
 ## Snapshots
 
