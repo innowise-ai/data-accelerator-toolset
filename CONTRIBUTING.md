@@ -24,6 +24,11 @@ Invoke-Pester -Path ./tests
 python -B -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
+Two more scripts run in CI and only advise: the
+[content lint](docs/authoring-artifacts.md#the-content-lint) and the
+[overlap report](docs/authoring-artifacts.md#the-overlap-report). Their
+findings are annotations on the pull request, for the reviewer to judge.
+
 The Terraform plan summary and Terragrunt unit comparison tests use Python 3.9+
 and its standard library; they need no Terraform or Terragrunt installation and
 no cloud credentials.
@@ -94,4 +99,6 @@ Before announcing a new tag, tick each item:
 
 - [ ] Validation, `Invoke-Pester -Path ./tests` and the Python script tests pass on the tagged commit
 - [ ] New row in the README [Tags](README.md#tags) table
+- [ ] `./scripts/find-artifact-overlap.ps1 -CatalogRoot .` over the whole catalog: every pair it lists either does a different job or has an issue to merge it
+- [ ] Contradiction review: for each topic that gained an artifact in the release, read the skills that share that topic side by side, by hand or with a model run, and list every pair of statements that cannot both be followed, with file and line for each. File each one as an issue labelled `artifact-quality`, or note in the release notes that none were found. CI does not do this; the overlap report finds similar wording, not opposite advice
 - [ ] Refresh the shared catalog map so its version and skill list match the tag. Every artifact added in the release needs an entry in `catalog-map/groups.json` and Russian text in `catalog-map/ru.json` first (`build.js` warns about missing ones, and about Russian text written for an older artifact version). The command is in [`catalog-map/README.md`](catalog-map/README.md#update-after-a-catalog-release); only the owner of the Apps Script project can run it. Build it from the tagged commit, not from a local branch, and check that the skill count on the deployed page matches `index.json`

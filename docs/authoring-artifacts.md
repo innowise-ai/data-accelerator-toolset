@@ -301,7 +301,7 @@ which of them, including ones merged in parallel, should declare it.
 - **`applies_to` and `strength` are required.** `applies_to: {}` must be written explicitly.
 - **`applies_to` must be an object.** `"applies_to": "typescript"` is rejected — a scalar has no dimensions to intersect, so the installer would treat the artifact as applying to every profile.
 - **Ids must be unique case-insensitively.** They become directory names; on Windows and default macOS `AS-0001` and `as-0001` are one directory, and one artifact silently overwrites the other.
-- **The index entry and the artifact's own `metadata.json` must agree.** The index is authoritative for matching — it is the only file a consumer holds when it decides what to fetch. **Nothing checks this agreement.** A `metadata.json` that disagrees with the index passes CI, and the index wins at install time.
+- **The index entry and the artifact's own `metadata.json` must agree.** The index is authoritative for matching — it is the only file a consumer holds when it decides what to fetch. With `-CatalogRoot`, the validator compares every field the index entry declares with `metadata.json`, values and lists in order, and fails on any difference, a field missing from either side, or a file that is not a JSON object. An artifact with no `metadata.json` is not checked; an [upstream artifact](#upstream-artifacts) has none by design.
 - **Never set `fixture: true`.** It is only for the `AS-SPIKE-*` transport fixtures, and it exempts an artifact from *all* matching validation — though not from the [path rules](../README.md#path-rules), which apply to every entry because a broken path breaks the checkout for everyone. On a real artifact it would silently hide it from every install. The validator rejects it on any non-`AS-SPIKE-*` id, which is the only reason a typo here is survivable.
 - **The directory is named exactly for the id.** `source_path` must be `artifacts/<id>`, case included, and the `SKILL.md` frontmatter `name` must be the id in lower case. The validator rejects both mismatches (the second only with `-CatalogRoot`). The `AS-SPIKE-*` transport fixtures are exempt from the directory rule, and an [upstream artifact](#upstream-artifacts) from the name rule.
 - **One artifact is exactly one self-contained directory.** See [the subtree contract](../README.md#the-subtree-contract). Breaking it does not fail loudly — the clone succeeds and the artifact arrives incomplete.
@@ -506,7 +506,7 @@ description: TypeScript-specific review checks - what to flag and what to leave 
 
 ### 3. `artifacts/TS-REVIEW-CHECKS/metadata.json`
 
-The same matching fields as the index entry. Copy them across exactly — nothing checks that you did.
+The same matching fields as the index entry. Copy them across exactly; the validator fails on any field that differs.
 
 ```json
 {
@@ -553,7 +553,7 @@ then every TypeScript project would get it, asked for or not. That is a defensib
 
 ## Check your work before pushing
 
-All three checks below run in CI ([`.github/workflows/validate.yml`](../.github/workflows/validate.yml)). Run them locally first. CI also runs `sync-upstream.ps1 -Verify`, which matters only when you add or change an [upstream artifact](#upstream-artifacts).
+The first three checks below run in CI ([`.github/workflows/validate.yml`](../.github/workflows/validate.yml)) and fail it. Run them locally first. CI also runs `sync-upstream.ps1 -Verify`, which matters only when you add or change an [upstream artifact](#upstream-artifacts), and the two advisory checks after them, which annotate the pull request and never fail it.
 
 ### The validator
 
@@ -618,6 +618,63 @@ python -B -m unittest discover -s tests -p 'test_*.py' -v
 
 Run them when you change an artifact's script, and add a test for every bug you fix in one. CI runs them on Python 3.9, the oldest version the scripts support, and on 3.12. If your script needs a newer Python, say so in its docstring and raise the CI version with it.
 
+### The content lint
+
+```powershell
+./scripts/lint-catalog-content.ps1 -CatalogRoot .
+```
+
+Reads every text file of every artifact and reports three kinds of line: a
+secret (a private key, a cloud or GitHub or Slack token, a password written into
+a connection string), anything that touches agent settings (hooks, a settings
+file, a switch that turns permission prompts off), and a destructive command
+(`curl ... | sh`, `rm -rf`, `chmod 777`, `DROP`, `TRUNCATE`, `DELETE` or `UPDATE`
+with no `WHERE`, `GRANT ... TO PUBLIC`). Secrets and agent settings are looked
+for everywhere. Commands are looked for only in code: fenced blocks and inline
+code spans in Markdown, every line in a script. A sentence that says "never run
+`DROP TABLE` here" in prose is not a finding; the same words in a code span are.
+
+Each finding prints as `WARNING: <path>:<line> [<rule>] <message>`, and CI
+turns it into an annotation on that line. The lint is regular expressions, so
+it misses what is spelled differently and reports what is intended. When a
+finding is intended, add it to
+[`scripts/content-lint-allowlist.json`](../scripts/content-lint-allowlist.json)
+with the reason, so the next reviewer reads the reason rather than the finding:
+
+```json
+{
+  "path": "artifacts/PYTEST-DATA-PIPELINES/SKILL.md",
+  "rule": "sql-drop",
+  "contains": "DROP TABLE IF EXISTS users;",
+  "reason": "Integration test fixture that rebuilds its own table in a throwaway test database before each run."
+}
+```
+
+`path` and `rule` must match exactly; `contains`, when present, must be part of
+the line, so the entry covers that line and not every later finding in the file.
+An entry that matches nothing is reported as stale. Upstream artifacts are
+linted too, since their text reaches the agent the same way; their entries say
+what to re-read when the pin moves.
+
+### The overlap report
+
+```powershell
+./scripts/find-artifact-overlap.ps1 -CatalogRoot . -Id TS-REVIEW-CHECKS
+```
+
+Scores how alike two artifacts' descriptions are: the `SKILL.md` `description`
+with the presentation card's name and summary, the text an agent reads when it
+decides which skill to load. Pairs at or above `-Threshold` (0.35 by default)
+are listed with the topics and `applies_to` values they share. Without `-Id`,
+every pair in the catalog is compared. In CI, `-Id` is every artifact the pull
+request touches.
+
+A reported pair is a question for review, not a verdict. The Power BI and
+Tableau versions of one task score around 0.5 and are meant to exist side by
+side; two skills worded apart can still do the same job. What the report adds
+is the comparison nobody makes by hand, every new artifact against every
+existing one.
+
 ## Troubleshooting
 
 Every message below is produced by [`scripts/validate-catalog.ps1`](../scripts/validate-catalog.ps1), prefixed `ERROR: ` on the host.
@@ -679,14 +736,15 @@ Green CI does not mean a correct artifact. These are enforced by review alone.
 |---|---|
 | **Whether a name says what the artifact does** | The validator checks that the id, directory and `SKILL.md` name agree, not that they are any good. [Naming](#naming) is a review judgement. |
 | **The `always` ceiling** | The validator never counts `always` artifacts. An index with 20 extra universal `always` artifacts validates clean. The ≤ 15 per profile ceiling is a review judgement with no gate behind it. |
-| **Index ↔ `metadata.json` agreement** | The validator never compares `metadata.json` with the index. A `metadata.json` saying `strength: always` under an index entry saying `on-demand` passes CI. The index wins at install time, so the artifact behaves as the index says and the file in the directory lies. |
 | **`source_path` points at anything** | Its spelling is checked (`artifacts/<id>`), but it is never resolved against the filesystem. An entry whose directory does not exist validates clean; the failure surfaces at install as an empty checkout. |
 | **The subtree contract** | Nothing verifies an artifact is self-contained. An artifact depending on a file outside its directory clones successfully and arrives incomplete. |
-| **`SKILL.md` content** | Only the frontmatter `name` is read, and only with `-CatalogRoot`. The body and the `description` are not linted, and the file is not required to exist. |
+| **`SKILL.md` content** | The validator reads only the frontmatter `name`, and only with `-CatalogRoot`; the file is not required to exist. The [content lint](#the-content-lint) reads the rest, but it is regular expressions and advisory: a secret spelled unusually, or a destructive command built up across lines, gets past it, and a finding does not fail CI. |
+| **Writes to a database are confirmed** | A skill that changes data should say what it will change, ask before it does, and run under a role that can do no more. The lint flags the obvious statements; whether the skill asks first, and which role it uses, is read in review. |
+| **Duplicates and contradictions** | The [overlap report](#the-overlap-report) lists artifacts whose descriptions read alike, and nothing fails on it. Two skills that give opposite advice on the same topic are not detected at all; the release checklist in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing) reviews skills that share a topic for that. |
 | **`requires` is complete** | Only an artifact that ships scripts or a `requirements.txt` is made to declare it. One whose `SKILL.md` runs `dbt build` or queries Snowflake can omit it and validate clean; the catalog map then tells users it needs nothing. |
 | **What an upstream `exclude` removes** | `-Verify` checks that exactly the listed files are missing, not that the skill still works without them. Excluding a file `SKILL.md` refers to installs cleanly and fails when the agent follows the reference. |
 
-The pattern across all eight: the failure is silent. Nothing errors, the install reports success, and the content is wrong or missing. That is why review is the gate here and why this list is worth re-reading before you approve someone else's artifact.
+The pattern across all nine: the failure is silent. Nothing errors, the install reports success, and the content is wrong or missing. That is why review is the gate here and why this list is worth re-reading before you approve someone else's artifact.
 
 ## Checklist
 

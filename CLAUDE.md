@@ -35,5 +35,5 @@ Each item links to the place that explains it.
   [Which number moves](CONTRIBUTING.md#which-number-moves).
 - dbt Core is assumed, artifacts ship no hooks, and text explains why rather
   than listing Do/Don't: [What belongs in the catalog](docs/authoring-artifacts.md#what-belongs-in-the-catalog).
-- The index entry and `metadata.json` must agree, and nothing checks it:
-  [Hard rules](docs/authoring-artifacts.md#hard-rules).
+- The index entry and `metadata.json` must agree; the validator checks it only
+  when run with `-CatalogRoot`: [Hard rules](docs/authoring-artifacts.md#hard-rules).
