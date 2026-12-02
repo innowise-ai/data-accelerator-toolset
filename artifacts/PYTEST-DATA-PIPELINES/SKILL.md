@@ -186,6 +186,11 @@ def test_postgres_connection():
 The connection test catches a missing Airflow connection, which otherwise fails at
 3am inside a task rather than in CI.
 
+For what is specific to Airflow beyond these two tests (an import test that
+matches the scheduler, assertions on dependencies and trigger rules, TaskFlow
+callables tested without a context, and a full run with `dag.test()`), see
+[airflow-dag-testing](../AIRFLOW-DAG-TESTING/SKILL.md).
+
 ## Coverage
 
 100% line coverage on a pipeline is not 100% confidence. Coverage counts lines
