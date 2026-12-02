@@ -16,6 +16,9 @@ paths still import but raise a deprecation warning.
 
 For a DAG run that already failed, is stuck or never started, see
 [airflow-run-failure-diagnosis](../AIRFLOW-RUN-FAILURE-DIAGNOSIS/SKILL.md).
+To prove these rules hold in CI, with an import test that fails on
+parse-time lookups and slow parses, see
+[airflow-dag-testing](../AIRFLOW-DAG-TESTING/SKILL.md).
 
 ## The import-time rule
 
