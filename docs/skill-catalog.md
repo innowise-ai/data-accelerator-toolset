@@ -121,7 +121,7 @@ The metric definition both platforms implement is a separate, stack-agnostic art
 
 | Skill | Applies to | Topic(s) | What it does |
 |---|---|---|---|
-| **Review a code change for correctness and risk** (`CODE-CHANGE-REVIEW`) | any | code-review | Reviews a code change for correctness, risk, test coverage and backward compatibility. |
+| **Review a code change for correctness and risk** (`CODE-CHANGE-REVIEW`) | any | code-review | Reviews a code change for correctness, risk, test coverage and backward compatibility, and a data change for re-run safety, grain and cost. |
 | **Write code comments in the right place and keep them true** (`CODE-COMMENT-WRITING`) | any | documentation | Decides what a code comment says and where it goes, and keeps comments true as the code changes. |
 | **Check work does what was asked before reporting done** (`COMPLETION-VERIFICATION`) | any | development-process | Checks that work actually does what was asked before it is reported as finished. |
 | **Write a daily standup update from your actual activity** (`DAILY-STANDUP-UPDATE`) | any | writing, development-process | Drafts a daily standup or status update from commits, pull requests and reviews since the last working day. Scope: `user`. |

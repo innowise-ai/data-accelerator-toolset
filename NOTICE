@@ -390,7 +390,9 @@ Licence:   Apache License 2.0, as modified by the upstream repository (see below
 Copyright: Copyright 2026 awesome-data-engineering-skills contributors
 
 Six skills were adapted into artifacts in this catalog, one of them with one
-section of a reference file of a seventh skill used as an additional source.
+section of a reference file of a seventh skill used as an additional source. An
+eighth skill was adapted into a section and a reference file of an existing
+artifact, CODE-CHANGE-REVIEW, which is otherwise original to this repository.
 
 About the licence: the repository's LICENSE file is the Apache License 2.0 with
 parts removed, which is why GitHub reports it as NOASSERTION. Section 4(d), the
@@ -514,10 +516,39 @@ Apache Iceberg, Apache Avro, Confluent Schema Registry, Apache Spark, Trino, dbt
 PostgreSQL, Snowflake and BigQuery documentation, and INSERT BY NAME was run on
 DuckDB 1.4.
 
+CODE-CHANGE-REVIEW: upstream's skill is a copyable review checklist, a short
+list of what to look for, three review patterns and a list of pitfalls. Only the
+section "When the change writes data" in SKILL.md and the file
+references/data-pipeline-changes.md derive from it; the rest of the artifact is
+original. They keep upstream's questions (what happens on re-run, trace one row
+through the change, incremental key, filter and lookback, cost of SELECT *,
+function-wrapped partition filters and unbounded scans, the compiled SQL of a dbt
+change, PII and secrets, downstream readers), rewritten as prose that explains
+why each one finds defects a test does not, and point to the catalog's own
+artifacts for the design side instead of repeating it. The checklist and the
+observability item were not carried over. Two statements were narrowed rather
+than carried over: a SELECT * in an import CTE whose final select names its
+columns is not a cost finding, since columnar engines prune the unused columns,
+and whether a function on a partition column defeats pruning depends on the
+engine and the function. Upstream's advice to reject a blind append and require
+a merge or an overwrite became the question of what the second run does, since
+an append that records what it loaded can also be safe. Content was added that
+upstream does not contain, including when is_incremental() is resolved and where
+the executed MERGE or DELETE appears, listing the models a macro change reaches
+with state:modified, what a non-unique or too-fine unique_key does, a condition
+on the right table of a LEFT JOIN in WHERE, a DISTINCT added to hide a fan-out,
+rows already loaded under the old logic of an incremental model, measuring scan
+cost per engine, rotating a committed secret rather than deleting it, and rows
+for the review report. The dbt statements were run with dbt-core 1.12 and
+dbt-duckdb 1.11.
+
 Artifacts derived from this source:
 
   AIRFLOW-RUN-FAILURE-DIAGNOSIS <- skills/debugging-airflow-pipelines
   BACKFILL-PLANNING          <- skills/designing-backfills-and-replays
+  CODE-CHANGE-REVIEW         <- skills/reviewing-data-pipeline-code
+                                (the "When the change writes data" section
+                                and references/data-pipeline-changes.md only)
   IDEMPOTENT-WRITE-DESIGN    <- skills/writing-idempotent-transformations
   MEDALLION-LAYER-BOUNDARIES <- skills/designing-medallion-architecture
   SCHEMA-EVOLUTION-PLANNING  <- skills/handling-schema-evolution
