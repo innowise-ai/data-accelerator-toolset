@@ -167,6 +167,10 @@
   "Data engineering",
   "Pipelines, SQL and data safety"
  ],
+ "DEBEZIUM-CDC-PIPELINE-DESIGN": [
+  ["Data engineering", "Pipelines, SQL and data safety"],
+  ["Database administration", "Change data capture"]
+ ],
  "KPI-DEFINITION-BUILDING": [
   ["Data engineering", "Pipelines, SQL and data safety"],
   ["Power BI", "Metrics"],
