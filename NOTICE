@@ -389,8 +389,8 @@ Upstream:  https://github.com/Unknown-333/awesome-data-engineering-skills (commi
 Licence:   Apache License 2.0, as modified by the upstream repository (see below)
 Copyright: Copyright 2026 awesome-data-engineering-skills contributors
 
-Six skills were adapted into artifacts in this catalog, one of them with one
-section of a reference file of a seventh skill used as an additional source.
+Seven skills were adapted into artifacts in this catalog, one of them with one
+section of a reference file of an eighth skill used as an additional source.
 
 About the licence: the repository's LICENSE file is the Apache License 2.0 with
 parts removed, which is why GitHub reports it as NOASSERTION. Section 4(d), the
@@ -514,10 +514,30 @@ Apache Iceberg, Apache Avro, Confluent Schema Registry, Apache Spark, Trino, dbt
 PostgreSQL, Snowflake and BigQuery documentation, and INSERT BY NAME was run on
 DuckDB 1.4.
 
+DBT-SLIM-CI-SETUP: upstream's skill is a short checklist of a CI workflow, a
+Slim CI sketch for GitHub Actions, a SQLFluff configuration, environment
+promotion and a list of pitfalls. The artifact keeps the order of checks from
+lint to build, state:modified+ with --defer against the production manifest, a
+schema per pull request, the dbt templater for SQLFluff and promotion that
+changes targets rather than code, rewritten as prose that explains why each one
+matters, with the complete workflow moved to a reference file. Content was added
+that upstream does not contain, including --favor-state for a reused CI schema,
+where the production manifest comes from and a commit stamp that shows how
+stale it is, why a missing manifest must fail the job, the changes
+state:modified does not detect (project variables, deleted models), the
+generate_schema_name and legacy snapshot target_schema paths that write into
+production schemas, a CI role without production write access, a teardown
+macro limited to the pull request's schemas and a scheduled sweep, dbt clone
+for incremental models, --empty builds, a committed package-lock.yml, and what a
+green run does not prove. The dbt statements were run with dbt Core 1.12 and
+dbt-duckdb 1.11 on DuckDB, and the SQLFluff configuration with SQLFluff 4.5 and
+sqlfluff-templater-dbt.
+
 Artifacts derived from this source:
 
   AIRFLOW-RUN-FAILURE-DIAGNOSIS <- skills/debugging-airflow-pipelines
   BACKFILL-PLANNING          <- skills/designing-backfills-and-replays
+  DBT-SLIM-CI-SETUP          <- skills/implementing-data-cicd
   IDEMPOTENT-WRITE-DESIGN    <- skills/writing-idempotent-transformations
   MEDALLION-LAYER-BOUNDARIES <- skills/designing-medallion-architecture
   SCHEMA-EVOLUTION-PLANNING  <- skills/handling-schema-evolution
