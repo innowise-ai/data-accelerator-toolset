@@ -1,6 +1,6 @@
 ---
 name: dbt-model-testing
-description: Choosing dbt schema tests that catch real defects - what to test per column role, and what to do when a test fails. Use when adding tests to a dbt model or deciding what a failing test means.
+description: Choosing dbt data tests that catch real defects - what to test per column role, the freshness and volume checks that column tests cannot replace, whether a failing test warns or blocks, and what to do when a test fails. Use when adding tests to a dbt model, setting test severity or thresholds, or deciding what a failing test means.
 ---
 
 # Testing dbt models
@@ -51,6 +51,93 @@ status code appearing in the source is information you want, on the day it appea
 Confirm the permitted values with whoever owns the data rather than reading them off
 today's rows — today's rows show you what exists, not what is allowed.
 
+## What column tests cannot see
+
+The roles above cover three kinds of defect: a required field missing, a broken
+grain or reference, a value outside what is allowed. A model can pass all of them
+and still be wrong, because they only look at the rows that are there. Three more
+checks cover what is not:
+
+- **Freshness.** A source that stopped sending yesterday leaves a table whose keys
+  are unique and whose columns are filled. Declare `freshness` on the sources that
+  should keep arriving
+  ([dbt-layer-boundaries](../DBT-LAYER-BOUNDARIES/SKILL.md#sources) shows the
+  YAML). `dbt build` does not run it; `dbt source freshness` does. Run that from a
+  schedule of its own as well as before the build, because a freshness step inside
+  a job that did not start reports nothing.
+- **Schema.** A contract on a model that others consume fails the build when a
+  column or type changes, before the table is reshaped
+  ([dbt-layer-boundaries](../DBT-LAYER-BOUNDARIES/SKILL.md#contracts)).
+- **Volume.** dbt has no built-in row count test, and a fixed minimum is wrong on
+  any table with a weekly or monthly rhythm. Compare the last complete day with
+  the median of the same weekday over the previous weeks instead:
+
+```sql
+-- tests/generic/row_count_vs_weekday_median.sql
+{% test row_count_vs_weekday_median(model, column_name, min_ratio, weeks=8) %}
+
+with daily as (
+    select cast({{ column_name }} as date) as day, count(*) as row_count
+    from {{ model }}
+    where {{ column_name }} >= {{ dbt.dateadd('day', -7 * weeks - 7, dbt.current_timestamp()) }}
+    group by 1
+),
+
+checked as (
+    -- yesterday, named explicitly: max(day) would skip a day with no rows at all
+    select cast({{ dbt.dateadd('day', -1, dbt.current_timestamp()) }} as date) as day
+),
+
+baseline as (
+    select percentile_cont(0.5) within group (order by d.row_count) as median_rows
+    from daily d
+    cross join checked c
+    where d.day < c.day
+      and mod({{ dbt.datediff('d.day', 'c.day', 'day') }}, 7) = 0
+)
+
+select c.day, coalesce(d.row_count, 0) as row_count, b.median_rows
+from checked c
+cross join baseline b
+left join daily d on d.day = c.day
+where coalesce(d.row_count, 0) < b.median_rows * {{ min_ratio }}
+
+{% endtest %}
+```
+
+```yaml
+models:
+  - name: fct_orders
+    columns:
+      - name: loaded_at
+        data_tests:
+          - row_count_vs_weekday_median:
+              min_ratio: 0.8
+              config:
+                severity: warn
+          - row_count_vs_weekday_median:
+              min_ratio: 0.4
+```
+
+The same test twice gives a warning band and a blocking band: 20% under the usual
+count warns, 60% under fails the build. The median keeps one duplicated load in
+the history from making the next bad day look normal. Point it at the load
+timestamp when rows arrive late: counted by business date, yesterday is still
+incomplete this morning and the test warns every day. With no history yet, the
+median is null and the test passes, so a new model needs a few weeks before the
+test means anything. `percentile_cont ... within group` runs on PostgreSQL,
+Snowflake, Redshift, Databricks and DuckDB; BigQuery needs `approx_quantiles`
+instead.
+
+The YAML here is for dbt Core 1.8 and later, which reads tests under
+`data_tests:`. From 1.10, dbt warns that test arguments such as `min_ratio`, `to`
+and `field` belong under an `arguments:` property; the examples keep them flat
+because 1.8 and 1.9 reject `arguments:`.
+
+Source-against-target reconciliation, thresholds and the rest of the coverage map
+for a whole pipeline are in
+[data-quality-controls](../DATA-QUALITY-CONTROLS/references/table-checks.md).
+
 ## Run them
 
 ```bash
@@ -89,15 +176,52 @@ Widening a test is sometimes the correct response — categories really are adde
 The distinction is whether you confirmed the new value is legitimate, or simply
 made the red go away.
 
-## Severity
+## Warn or block
 
-`severity: warn` reports without failing the build. It is right for conditions that
-are real but not release-blocking — a freshness check on a source that is
-occasionally late, a category list you expect to grow.
+`severity: warn` reports without failing the build; `error`, the default, fails
+it, and in `dbt build` everything downstream of the failing model is skipped.
+Choose by what a wrong number costs against a late one. Fail the build when wrong
+is worse than late: a duplicated key in a model that feeds billing, an orphaned
+foreign key in a model finance reconciles. Warn when the signal is soft: a source
+that is occasionally late, a category list you expect to grow, a volume dip that
+may be a holiday.
 
-It is wrong as a way to keep a known-failing test in the project. A warning that
-fires on every run stops being read within a week, and the test is then worse than
-absent: it produces noise while implying coverage.
+Where the failure stops matters as much as whether it does. A test on a staging
+model that fails at `error` stops the bad source before any mart reads it. The
+same defect caught on the mart has already been joined into every intermediate
+model on the way, and is several models from its cause. Put the tests that block
+on the sources and staging models, and keep the tests on marts for what the
+transformation itself can break: grain after joins, totals after aggregation.
+
+`warn_if` and `error_if` set the thresholds on the number of failing rows, so one
+test can warn on a few and fail on many:
+
+```yaml
+      - name: customer_id
+        data_tests:
+          - relationships:
+              to: ref('dim_customers')
+              field: customer_id
+              config:
+                warn_if: ">0"
+                error_if: ">100"
+                store_failures: true
+                meta:
+                  owner: crm-integration
+```
+
+`store_failures: true` writes the failing rows to a table in the warehouse, so the
+person who triages starts from the rows rather than by re-running the test's
+query. The table is rebuilt on every run and keeps no history. An owner in `meta`
+does nothing by itself, but alerting built on dbt's run results can route by it,
+and a test added without one is visible in review.
+
+Warning is wrong as a way to keep a known-failing test in the project. A warning
+that fires on every run stops being read within a week, and the test is then worse
+than absent: it produces noise while implying coverage. Blocking everything fails
+the same way from the other side. A build that stops for soft signals gets rerun
+past them or has the test turned off, and the next real failure is overridden by
+reflex.
 
 ## Anti-patterns
 
@@ -106,5 +230,7 @@ absent: it produces noise while implying coverage.
 - Loosening a test so it passes, without establishing why it failed
 - `accepted_values` populated from today's distinct values rather than confirmed rules
 - Downgrading a genuine failure to `warn` and leaving it
+- Every test at `error`, so the build stops for signals nobody acts on
+- Freshness declared on sources but `dbt source freshness` never scheduled
 - Testing only the obvious columns while the business-critical ones go uncovered
 - Models with no tests at all

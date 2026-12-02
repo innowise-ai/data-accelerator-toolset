@@ -199,16 +199,19 @@
     },
     {
       "id": "DATA-QUALITY-CONTROLS",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "source_path": "artifacts/DATA-QUALITY-CONTROLS",
       "applies_to": {},
       "strength": "on-demand",
       "topics": ["data-quality", "ingestion"],
       "scope": "project",
       "presentation": {
-        "name": "Build data quality controls: quarantine, release diff, scorecards",
-        "summary": "Builds the controls that keep invalid records out of published data, show what each publish changes, and score data quality per source and stage.",
+        "name": "Build data quality controls: table checks, quarantine, release diff, scorecards",
+        "summary": "Builds the controls that check each table's freshness, volume and integrity, keep invalid records out of published data, show what each publish changes, and score data quality per source and stage.",
         "benefits": [
+          "Covers each table across six quality dimensions, with a warn-or-block decision per check and an owner for every failure",
+          "Sets volume thresholds against the same weekday's history, so a weekly pattern does not raise an alarm every weekend",
+          "Reconciles critical flows with the source by count and sum per day, so drifting totals are caught when every row passes",
           "Quarantines failing records at the smallest entity, with a reason the source can act on, and resolves them on a passing rerun",
           "Stops a batch on structural changes, so a dropped column is not reported as mass data loss",
           "Compares each publish with the last one per entity and field, against thresholds kept in configuration",
@@ -478,7 +481,7 @@
     },
     {
       "id": "DBT-MODEL-TESTING",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "source_path": "artifacts/DBT-MODEL-TESTING",
       "applies_to": {
         "frameworks": ["dbt"]
@@ -491,11 +494,13 @@
         "access": ["Warehouse credentials in profiles.yml for a target the agent may build into"]
       },
       "presentation": {
-        "name": "Pick dbt schema tests for each column role",
-        "summary": "Picks dbt schema tests that catch real defects for each column role.",
+        "name": "Pick dbt data tests for each column role, and whether they warn or block",
+        "summary": "Picks dbt data tests that catch real defects for each column role, adds the freshness and volume checks column tests miss, and decides which failures block.",
         "benefits": [
           "Chooses tests by what the column is, not by habit",
           "Covers keys, relationships and accepted values where they matter",
+          "Adds source freshness and a volume test against the same weekday's median, which column tests cannot replace",
+          "Blocks in staging and warns on soft signals, with failing rows stored and an owner named",
           "Gives a procedure for what to do when a test fails"
         ]
       }
@@ -804,7 +809,7 @@
     },
     {
       "id": "PIPELINE-OUTPUT-REVIEW",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "source_path": "artifacts/PIPELINE-OUTPUT-REVIEW",
       "applies_to": {},
       "strength": "on-demand",
@@ -814,7 +819,9 @@
         "name": "Review the data a pipeline run actually produced",
         "summary": "Reviews the data a pipeline run actually produced, not just whether tests passed.",
         "benefits": [
+          "Confirms the run read current inputs before judging its output",
           "Reconciles row accounting so silently dropped rows surface",
+          "Reconciles totals with the source per day and segment for critical measures",
           "Checks keys, contracts and drift against a recorded baseline",
           "Reports INSUFFICIENT EVIDENCE instead of guessing a verdict"
         ]

@@ -1,6 +1,6 @@
 {
   "id": "DBT-MODEL-TESTING",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "source_path": "artifacts/DBT-MODEL-TESTING",
   "applies_to": {
     "frameworks": ["dbt"]
@@ -13,11 +13,13 @@
     "access": ["Warehouse credentials in profiles.yml for a target the agent may build into"]
   },
   "presentation": {
-    "name": "Pick dbt schema tests for each column role",
-    "summary": "Picks dbt schema tests that catch real defects for each column role.",
+    "name": "Pick dbt data tests for each column role, and whether they warn or block",
+    "summary": "Picks dbt data tests that catch real defects for each column role, adds the freshness and volume checks column tests miss, and decides which failures block.",
     "benefits": [
       "Chooses tests by what the column is, not by habit",
       "Covers keys, relationships and accepted values where they matter",
+      "Adds source freshness and a volume test against the same weekday's median, which column tests cannot replace",
+      "Blocks in staging and warns on soft signals, with failing rows stored and an owner named",
       "Gives a procedure for what to do when a test fails"
     ]
   }
