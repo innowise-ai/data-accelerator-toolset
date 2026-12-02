@@ -389,8 +389,8 @@ Upstream:  https://github.com/Unknown-333/awesome-data-engineering-skills (commi
 Licence:   Apache License 2.0, as modified by the upstream repository (see below)
 Copyright: Copyright 2026 awesome-data-engineering-skills contributors
 
-Six skills were adapted into artifacts in this catalog, one of them with one
-section of a reference file of a seventh skill used as an additional source.
+Seven skills were adapted into artifacts in this catalog, one of them with one
+section of a reference file of an eighth skill used as an additional source.
 
 About the licence: the repository's LICENSE file is the Apache License 2.0 with
 parts removed, which is why GitHub reports it as NOASSERTION. Section 4(d), the
@@ -514,10 +514,38 @@ Apache Iceberg, Apache Avro, Confluent Schema Registry, Apache Spark, Trino, dbt
 PostgreSQL, Snowflake and BigQuery documentation, and INSERT BY NAME was run on
 DuckDB 1.4.
 
+DELTA-TABLE-MAINTENANCE: upstream's skill is a short checklist for Databricks
+pipelines covering Delta and Unity Catalog, Auto Loader, medallion layers,
+MERGE, OPTIMIZE and Z-ORDER, Photon and job clusters, with a list of pitfalls.
+The artifact takes only its table-maintenance part, OPTIMIZE and Z-ORDER,
+compaction of streaming tables and too-short VACUUM retention, and leaves the
+rest to the artifacts that already cover it: MERGE to IDEMPOTENT-WRITE-DESIGN,
+job compute to DATABRICKS-JOB-DESIGN, medallion layers to
+MEDALLION-LAYER-BOUNDARIES, Auto Loader to DATABRICKS-DECLARATIVE-PIPELINE-DESIGN
+and Unity Catalog to DATABRICKS-UNITY-CATALOG-ACCESS-CHANGE. Upstream's
+recommendation of Z-ORDER as the layout technique was not carried over: liquid
+clustering is now recommended for new tables, and the artifact compares the
+three techniques and says when each still applies. Content was added that
+upstream does not contain, including reading a table's layout, history and
+properties first, the order of fixes for small files, the storage growth after
+OPTIMIZE, data-skipping statistics, clustering key choice and key changes,
+protocol upgrades from clustering and deletion vectors, the two retention
+properties and the time travel window they leave, the VACUUM safety check,
+DRY RUN, LITE and FULL, files outside Delta in a table directory, physical
+deletion with REORG PURGE, predictive optimization and pipeline-managed tables,
+and conflicts between OPTIMIZE and concurrent writes. Statements were checked
+against the Databricks and Delta Lake documentation, and the open-source
+behaviour was run on Apache Spark 4.0 and Delta Lake 4.0, including the
+partition-only OPTIMIZE predicate, Z-ORDER rewriting already ordered files, the
+safety check refusing a RETAIN shorter than the table's retention property,
+VACUUM deleting an untracked file but not a `_checkpoints` directory, the
+clustering limits, and time travel still reaching deleted rows after REORG PURGE.
+
 Artifacts derived from this source:
 
   AIRFLOW-RUN-FAILURE-DIAGNOSIS <- skills/debugging-airflow-pipelines
   BACKFILL-PLANNING          <- skills/designing-backfills-and-replays
+  DELTA-TABLE-MAINTENANCE    <- skills/engineering-databricks-pipelines
   IDEMPOTENT-WRITE-DESIGN    <- skills/writing-idempotent-transformations
   MEDALLION-LAYER-BOUNDARIES <- skills/designing-medallion-architecture
   SCHEMA-EVOLUTION-PLANNING  <- skills/handling-schema-evolution
