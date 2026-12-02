@@ -389,8 +389,8 @@ Upstream:  https://github.com/Unknown-333/awesome-data-engineering-skills (commi
 Licence:   Apache License 2.0, as modified by the upstream repository (see below)
 Copyright: Copyright 2026 awesome-data-engineering-skills contributors
 
-Six skills were adapted into artifacts in this catalog, one of them with one
-section of a reference file of a seventh skill used as an additional source.
+Seven skills were adapted into artifacts in this catalog, one of them with one
+section of a reference file of an eighth skill used as an additional source.
 
 About the licence: the repository's LICENSE file is the Apache License 2.0 with
 parts removed, which is why GitHub reports it as NOASSERTION. Section 4(d), the
@@ -514,10 +514,40 @@ Apache Iceberg, Apache Avro, Confluent Schema Registry, Apache Spark, Trino, dbt
 PostgreSQL, Snowflake and BigQuery documentation, and INSERT BY NAME was run on
 DuckDB 1.4.
 
+DBT-LEGACY-SQL-MIGRATION: this artifact existed in the catalog before, covering
+the port of one legacy query into dbt layers and its reconciliation with the
+original. Upstream's skill, a short workflow checklist, one reconciliation query
+and a list of pitfalls, was used as the source for extending it from one query
+to a set of legacy jobs. The artifact takes from upstream the inventory of jobs,
+dependencies and consumers and the triage of dead and duplicated jobs, the
+migration by domain in the strangler-fig pattern instead of a big-bang cutover,
+rewriting row-by-row procedures as set-based models, the parallel run of old and
+new before cutover, the decommission step, and upstream's causes of
+reconciliation differences (NULL, time zone, rounding and deduplication handling
+that the legacy system did implicitly), merged into the artifact's existing
+list rather than repeated. These are rewritten as prose that explains why each
+one matters. Upstream's reconciliation query, row counts and sums compared until
+they match within tolerance, was not carried over; the artifact keeps its own
+two-directional EXCEPT comparison and compares per business date during the
+parallel run. Content was added that upstream does not contain, including where
+SQL Server, Oracle, Teradata and PostgreSQL record reads and the limits of each,
+a reader window that covers the business calendar, following a read to a person,
+writers to legacy outputs, history that the sources no longer hold, retiring a
+job by revoking reads rather than leaving a stale table, ordering domains with
+shared dimensions first, tracking remaining legacy dependencies as a dbt source
+group, the window frame and tie-break of a rewritten cursor, engine-specific
+causes of differences (Oracle empty strings, SQL Server collation and trailing
+spaces, integer division, Snowflake's default session time zone, IGNORE_DUP_KEY),
+exit criteria agreed before a parallel run, explained differences sent to
+consumers before they move, compatibility models with an owner and an end date,
+and a reference on where SSIS packages and Informatica PowerCenter mappings keep
+logic outside their SQL, which upstream names but does not describe.
+
 Artifacts derived from this source:
 
   AIRFLOW-RUN-FAILURE-DIAGNOSIS <- skills/debugging-airflow-pipelines
   BACKFILL-PLANNING          <- skills/designing-backfills-and-replays
+  DBT-LEGACY-SQL-MIGRATION   <- skills/migrating-legacy-etl
   IDEMPOTENT-WRITE-DESIGN    <- skills/writing-idempotent-transformations
   MEDALLION-LAYER-BOUNDARIES <- skills/designing-medallion-architecture
   SCHEMA-EVOLUTION-PLANNING  <- skills/handling-schema-evolution
