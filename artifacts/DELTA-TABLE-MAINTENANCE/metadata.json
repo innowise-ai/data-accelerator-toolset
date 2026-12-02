@@ -1,0 +1,25 @@
+{
+  "id": "DELTA-TABLE-MAINTENANCE",
+  "version": "0.1.0",
+  "source_path": "artifacts/DELTA-TABLE-MAINTENANCE",
+  "applies_to": {
+    "frameworks": ["spark", "databricks"]
+  },
+  "strength": "on-demand",
+  "topics": ["performance", "database-administration"],
+  "scope": "project",
+  "requires": {
+    "access": ["Read access to the table's metadata and history; for maintenance the user confirms, MODIFY on the table, and ownership for clustering changes"]
+  },
+  "presentation": {
+    "name": "Maintain Delta tables without losing the versions readers still need",
+    "summary": "Keeps Delta Lake tables fast to read with compaction and the right layout, and sets VACUUM retention from who still reads old versions.",
+    "benefits": [
+      "Reads the table's layout, history and properties before scheduling anything that may already run",
+      "Fixes small files in order of cost: the writer, optimized writes, auto compaction, then OPTIMIZE",
+      "Chooses liquid clustering, Z-ORDER or partitioning and the keys from the filters queries use",
+      "Sets data and log retention together from time travel, streaming readers and long jobs, and previews every VACUUM",
+      "Removes deleted data physically with DELETE, REORG PURGE and VACUUM, and avoids double work with predictive optimization"
+    ]
+  }
+}

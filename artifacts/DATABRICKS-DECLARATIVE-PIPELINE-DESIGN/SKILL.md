@@ -33,8 +33,11 @@ Neighbours:
   are the mechanism a pipeline uses to apply such rules.
 - Which medallion layer a dataset belongs to, and what each layer may contain,
   is [medallion-layer-boundaries](../MEDALLION-LAYER-BOUNDARIES/SKILL.md).
-- Delta table maintenance (`MERGE` outside a pipeline, `OPTIMIZE`, `VACUUM`,
-  clustering) is outside this skill.
+- `MERGE` outside a pipeline is
+  [idempotent-write-design](../IDEMPOTENT-WRITE-DESIGN/SKILL.md). Maintenance of
+  Delta tables the pipeline does not own (`OPTIMIZE`, `VACUUM`, clustering,
+  retention) is [delta-table-maintenance](../DELTA-TABLE-MAINTENANCE/SKILL.md);
+  the pipeline maintains its own tables.
 
 ## First: read the pipeline as it is
 
