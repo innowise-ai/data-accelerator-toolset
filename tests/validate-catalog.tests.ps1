@@ -1347,6 +1347,166 @@ Describe 'validate-catalog.ps1' {
         }
     }
 
+    Context 'metadata.json agreement' {
+        # The index decides what installs; metadata.json ships inside every
+        # installed copy and is what a reader of the directory believes. Read
+        # from the checkout, so these run with -CatalogRoot.
+
+        BeforeAll {
+            $metaVocabulary = @{
+                languages  = @('python')
+                frameworks = @('dbt')
+                layout     = @('single')
+                agents     = @('claude-code')
+                topics     = @('testing', 'refactoring')
+            }
+
+            function New-MetaArtifact {
+                # A schema 2 entry carrying every field metadata.json repeats.
+                param([string] $Id = 'AS-0001')
+                [ordered]@{
+                    id = $Id; version = '1.0.0'; source_path = "artifacts/$Id"
+                    applies_to = [ordered]@{ languages = @('python') }
+                    strength = 'on-demand'; topics = @('testing'); scope = 'project'
+                    presentation = [ordered]@{
+                        name = 'Example'; summary = 'Does one thing.'
+                        benefits = @('First', 'Second')
+                    }
+                }
+            }
+
+            function New-MetaTree {
+                <#
+                    A checkout holding one artifact with a SKILL.md and, unless
+                    -NoMetadata, a metadata.json written from $Metadata or from
+                    the literal $MetadataText.
+                #>
+                param(
+                    [string] $Name,
+                    [string] $Id = 'AS-0001',
+                    $Metadata,
+                    [string] $MetadataText,
+                    [switch] $NoMetadata
+                )
+                $root = Join-Path $TestDrive $Name
+                $dir = Join-Path $root "artifacts/$Id"
+                [void](New-Item -ItemType Directory -Path $dir -Force)
+                Set-Content -LiteralPath (Join-Path $dir 'SKILL.md') -Value "---`nname: $($Id.ToLowerInvariant())`ndescription: x`n---`n" -Encoding utf8NoBOM
+                $metadataPath = Join-Path $dir 'metadata.json'
+                if ($PSBoundParameters.ContainsKey('MetadataText')) {
+                    Set-Content -LiteralPath $metadataPath -Value $MetadataText -Encoding utf8NoBOM
+                } elseif (-not $NoMetadata) {
+                    $Metadata | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $metadataPath -Encoding utf8NoBOM
+                }
+                return $root
+            }
+        }
+
+        It 'accepts a metadata.json that matches its index entry' {
+            $indexPath = New-TestIndex -Name 'meta-ok' -SchemaVersion '2' -Vocabulary $metaVocabulary -Artifacts @((New-MetaArtifact))
+            $root = New-MetaTree -Name 'meta-ok' -Metadata (New-MetaArtifact)
+
+            $result = & $validator -IndexPath $indexPath -CatalogRoot $root
+
+            $result.Errors | Should -Be @()
+        }
+
+        It 'compares by meaning, not by key order or layout' {
+            $indexPath = New-TestIndex -Name 'meta-order' -SchemaVersion '2' -Vocabulary $metaVocabulary -Artifacts @((New-MetaArtifact))
+            $root = New-MetaTree -Name 'meta-order' -MetadataText @'
+{"presentation": {"benefits": ["First", "Second"], "summary": "Does one thing.", "name": "Example"},
+ "scope": "project", "topics": ["testing"], "strength": "on-demand",
+ "applies_to": {"languages": ["python"]},
+ "source_path": "artifacts/AS-0001", "version": "1.0.0", "id": "AS-0001"}
+'@
+
+            $result = & $validator -IndexPath $indexPath -CatalogRoot $root
+
+            $result.Errors | Should -Be @()
+        }
+
+        It 'skips an artifact with no metadata.json' {
+            $indexPath = New-TestIndex -Name 'meta-none' -SchemaVersion '2' -Vocabulary $metaVocabulary -Artifacts @((New-MetaArtifact))
+            $root = New-MetaTree -Name 'meta-none' -NoMetadata
+
+            $result = & $validator -IndexPath $indexPath -CatalogRoot $root
+
+            $result.Errors | Should -Be @()
+        }
+
+        It 'rejects metadata.json whose <Field> differs from the index' -TestCases @(
+            @{ Field = 'applies_to'; Value = [ordered]@{ languages = @('python', 'go') }; Expected = 'has applies_to.languages \["python","go"\], but the index says \["python"\]' }
+            @{ Field = 'strength'; Value = 'always'; Expected = 'has strength "always", but the index says "on-demand"' }
+            @{ Field = 'topics'; Value = @('refactoring'); Expected = 'has topics \["refactoring"\], but the index says \["testing"\]' }
+            @{ Field = 'scope'; Value = 'user'; Expected = 'has scope "user", but the index says "project"' }
+            @{ Field = 'presentation'; Value = [ordered]@{ name = 'Example'; summary = 'Does another thing.'; benefits = @('First', 'Second') }; Expected = 'has presentation.summary "Does another thing.", but the index says "Does one thing."' }
+            @{ Field = 'version'; Value = '1.0.1'; Expected = 'has version "1.0.1", but the index says "1.0.0"' }
+        ) {
+            param($Field, $Value, $Expected)
+
+            $metadata = New-MetaArtifact
+            $metadata[$Field] = $Value
+            $indexPath = New-TestIndex -Name "meta-$Field" -SchemaVersion '2' -Vocabulary $metaVocabulary -Artifacts @((New-MetaArtifact))
+            $root = New-MetaTree -Name "meta-$Field" -Metadata $metadata
+
+            $result = & $validator -IndexPath $indexPath -CatalogRoot $root
+
+            $result.IsValid | Should -BeFalse
+            @($result.Errors).Count | Should -Be 1
+            @($result.Errors)[0] | Should -Match "^Artifact AS-0001 metadata\.json "
+            @($result.Errors)[0] | Should -Match $Expected
+        }
+
+        It 'rejects a field the index declares and metadata.json leaves out' {
+            $metadata = New-MetaArtifact
+            $metadata.Remove('topics')
+            $indexPath = New-TestIndex -Name 'meta-missing' -SchemaVersion '2' -Vocabulary $metaVocabulary -Artifacts @((New-MetaArtifact))
+            $root = New-MetaTree -Name 'meta-missing' -Metadata $metadata
+
+            $result = & $validator -IndexPath $indexPath -CatalogRoot $root
+
+            $result.IsValid | Should -BeFalse
+            @($result.Errors) -join "`n" | Should -Match "metadata.json has no 'topics', which its index entry declares as \[`"testing`"\]"
+        }
+
+        It 'rejects a field metadata.json declares and the index does not' {
+            $metadata = New-MetaArtifact
+            $metadata['requires'] = @{ tools = @('Python 3.11') }
+            $indexPath = New-TestIndex -Name 'meta-extra' -SchemaVersion '2' -Vocabulary $metaVocabulary -Artifacts @((New-MetaArtifact))
+            $root = New-MetaTree -Name 'meta-extra' -Metadata $metadata
+
+            $result = & $validator -IndexPath $indexPath -CatalogRoot $root
+
+            $result.IsValid | Should -BeFalse
+            @($result.Errors) -join "`n" | Should -Match "metadata.json declares 'requires' as .*which its index entry does not"
+        }
+
+        It 'rejects a metadata.json that is not valid JSON' {
+            $indexPath = New-TestIndex -Name 'meta-bad' -SchemaVersion '2' -Vocabulary $metaVocabulary -Artifacts @((New-MetaArtifact))
+            $root = New-MetaTree -Name 'meta-bad' -MetadataText '{ "id": '
+
+            $result = & $validator -IndexPath $indexPath -CatalogRoot $root
+
+            $result.IsValid | Should -BeFalse
+            @($result.Errors) -join "`n" | Should -Match 'AS-0001 has a metadata.json that is not valid JSON'
+        }
+
+        It 'does not read metadata.json without -CatalogRoot' {
+            $indexPath = New-TestIndex -Name 'meta-index-only' -SchemaVersion '2' -Vocabulary $metaVocabulary -Artifacts @((New-MetaArtifact))
+            [void](New-MetaTree -Name 'meta-index-only' -MetadataText '{ "id": ')
+
+            $result = & $validator -IndexPath $indexPath
+
+            $result.Errors | Should -Be @()
+        }
+
+        It 'agrees with every metadata.json in this repository' {
+            $result = & $validator -IndexPath (Join-Path $repoRoot 'index.json') -CatalogRoot $repoRoot
+
+            @($result.Errors | Where-Object { $_ -match 'metadata\.json' }) | Should -Be @()
+        }
+    }
+
     Context 'upstream artifacts' {
         # An upstream artifact is a third party's skill, unchanged and pinned to
         # a commit. These rules are the offline half: the pin is well formed, and
