@@ -233,6 +233,12 @@ Query at least one dimension and one metric from each logical table, and one
 query that crosses each relationship. Then apply the real change through whatever
 normally deploys the view.
 
+A view that matches its tables can still change what a Cortex agent answers from
+it: a repointed expression, a removed element or a changed type reaches every
+question that uses it. When an agent reads the view, run its question set before
+the change is deployed and again after it; see
+[snowflake-cortex-agent-regression-check](../SNOWFLAKE-CORTEX-AGENT-REGRESSION-CHECK/SKILL.md).
+
 ## Acceptance
 
 The job is done when all of these hold. Check each one; do not infer them from the

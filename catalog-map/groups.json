@@ -55,6 +55,10 @@
   "Data engineering",
   "Spark"
  ],
+ "SNOWFLAKE-CORTEX-AGENT-REGRESSION-CHECK": [
+  "Data engineering",
+  "Snowflake"
+ ],
  "SNOWFLAKE-SEMANTIC-VIEW-DRIFT": [
   "Data engineering",
   "Snowflake"
