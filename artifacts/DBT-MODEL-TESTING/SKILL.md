@@ -1,6 +1,6 @@
 ---
 name: dbt-model-testing
-description: Choosing dbt schema tests that catch real defects - what to test per column role, and what to do when a test fails. Use when adding tests to a dbt model or deciding what a failing test means.
+description: Choosing dbt data tests that catch real defects - what to test per column role, and what to do when a test fails. Use when adding tests to a dbt model or deciding what a failing test means.
 ---
 
 # Testing dbt models

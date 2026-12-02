@@ -8,6 +8,9 @@ description: dbt project layering, sources, tests, contracts, and incremental mo
 Layout, layering, and the four features that carry most of the value: sources,
 tests, contracts, and incremental models.
 
+The YAML below is written for dbt Core 1.8 and later, which puts data tests under
+`data_tests:`. Older versions read only `tests:`; see [Tests](#tests).
+
 ## Layers
 
 ```text
@@ -99,7 +102,7 @@ sources:
       - name: customers
         columns:
           - name: customer_id
-            tests: [not_null, unique]
+            data_tests: [not_null, unique]
       - name: orders
         loaded_at_field: ordered_at
         freshness:
@@ -123,17 +126,29 @@ Start with the four built-ins, on the columns that carry meaning:
 ```yaml
 columns:
   - name: order_id
-    tests: [not_null, unique]
+    data_tests: [not_null, unique]
   - name: customer_id
-    tests:
+    data_tests:
       - relationships:
           to: ref('dim_customers')
           field: customer_id
   - name: status
-    tests:
+    data_tests:
       - accepted_values:
           values: ['new', 'paid', 'shipped', 'cancelled']
 ```
+
+dbt 1.8 renamed these *data tests*, to tell them apart from unit tests, which
+check a model's SQL against fixed input rows under `unit_tests:`. `tests:` still
+parses as an alias for `data_tests:`, so an older project keeps working, but dbt's
+documentation names `data_tests:` as the key going forward: write it in new YAML,
+and write `tests:` only for a project pinned below 1.8. One property cannot carry
+both keys; dbt fails the parse.
+
+From 1.10, dbt also warns that test arguments such as `to:`, `field:` and `values:`
+belong nested under an `arguments:` property. The example keeps them flat because
+1.8 and 1.9 reject `arguments:`; a project on 1.10 or later can nest them and clear
+the warning.
 
 - `unique` + `not_null` on every grain key. If the grain is composite, test a
   surrogate key or use `dbt_utils.unique_combination_of_columns` - `unique` on each
