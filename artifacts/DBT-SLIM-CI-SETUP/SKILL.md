@@ -87,7 +87,6 @@ templater = dbt
 
 [sqlfluff:templater:dbt]
 project_dir = .
-profiles_dir = .
 target = ci
 ```
 
@@ -95,7 +94,10 @@ The dbt templater renders the SQL that dbt would run, with the project's
 macros and packages, so lint reports refer to real SQL. The plain `jinja`
 templater is faster but has to guess what `ref` and package macros produce. The
 dbt templater needs the `sqlfluff-templater-dbt` package, the adapter, `dbt
-deps` already run, and a profile. Pin the SQLFluff version alongside dbt: a new
+deps` already run, and a profile. The config leaves out `profiles_dir` on
+purpose: a value there takes precedence over `DBT_PROFILES_DIR`, so lint would
+look for the profile somewhere other than where CI keeps it and fail on every
+pull request that changes a model. Pin the SQLFluff version alongside dbt: a new
 release can add or change rules and turn CI red with no change to the code.
 
 On an existing project, lint the files the pull request changed, not the whole
@@ -292,9 +294,12 @@ access rules as production. If the project carries personal data, see
 ### Drop it afterwards
 
 A schema per pull request is also a schema per pull request left behind. Drop
-them when the pull request closes. The macro below takes the schema names from
-the project's own nodes as resolved for the CI target, so it drops exactly the
-schemas this project's CI could have created, and refuses to run anywhere else:
+them when the pull request closes. The macro below asks the warehouse for the
+schemas named `ci_pr_<n>` or `ci_pr_<n>_*` and drops those, and refuses to run
+on any target but CI. It reads the warehouse, not the project's models, because
+the models describe one commit: a pull request that renamed a custom schema
+between pushes left the old schema behind, and no later commit's models name
+it.
 
 ```sql
 {% macro drop_pr_schemas() %}
@@ -304,16 +309,13 @@ schemas this project's CI could have created, and refuses to run anywhere else:
         "drop_pr_schemas runs only on the ci target with a ci_pr_ schema, not "
         ~ target.name ~ "/" ~ target.schema) }}
   {% endif %}
-  {% set schemas = [target.schema] %}
-  {% for node in graph.nodes.values() %}
-    {% if node.schema not in schemas %}{% do schemas.append(node.schema) %}{% endif %}
-  {% endfor %}
-  {% for schema in schemas %}
+  {% set found = run_query(
+      "select schema_name from information_schema.schemata"
+      ~ " where lower(catalog_name) = '" ~ target.database | lower ~ "'") %}
+  {% for schema in found.columns[0].values() %}
     {% if schema | lower == base or (schema | lower).startswith(base ~ '_') %}
       {% do log("dropping schema " ~ schema, info=true) %}
       {% do adapter.drop_schema(api.Relation.create(database=target.database, schema=schema)) %}
-    {% else %}
-      {% do log("not dropping " ~ schema ~ ": outside " ~ base, info=true) %}
     {% endif %}
   {% endfor %}
 {% endmacro %}
@@ -324,14 +326,22 @@ DBT_PR_NUMBER=42 dbt run-operation drop_pr_schemas --target ci
 ```
 
 The prefix check uses `ci_pr_42` and `ci_pr_42_`, so pull request 4 never drops
-schemas of pull request 42. Checked on dbt 1.12 with DuckDB: it dropped
-`ci_pr_44`, `ci_pr_44_marts` and `ci_pr_44_snapshots`, left a legacy
-`snapshots` schema alone, and refused the production target.
+schemas of pull request 42. Checked on dbt 1.12 with DuckDB: for pull request
+79 it dropped `ci_pr_79_marts` and `ci_pr_79_finance_v1`, a schema no model
+named any more. It left `ci_pr_790` and production's `marts` alone, and it
+refused the production target. The query works where
+`information_schema.schemata` is scoped to the connection's database or
+catalog: Snowflake, Databricks, Postgres, DuckDB. On BigQuery, read
+`` `region-<location>`.INFORMATION_SCHEMA.SCHEMATA `` instead. A model that sets
+its own `database` writes outside `target.database`, so run the macro once per
+such database.
 
 The close event alone is not enough. A teardown job that failed, was cancelled
 or never started leaves its schemas, and nobody looks at them until the storage
 bill does. Add a scheduled sweep: list the schemas starting with `ci_pr_`, ask
 the CI system which of those pull requests are still open, and drop the rest.
+The macro reads the warehouse, so the sweep can run it from main for a pull
+request whose branch main never saw.
 
 ## Incremental models in CI run as full builds
 
@@ -346,7 +356,7 @@ schema first, then build:
 
 ```bash
 dbt clone --select "state:modified+,config.materialized:incremental" \
-  --state prod-artifacts --target ci
+  --state prod-artifacts --target ci --full-refresh
 dbt build --select state:modified+ --defer --favor-state \
   --state prod-artifacts --target ci
 ```
@@ -359,6 +369,13 @@ instead, and the model is rebuilt in full; DuckDB does this. One incremental run
 over one day of new data is still not a test of late data or reruns; see
 [dbt-incremental-strategy](../DBT-INCREMENTAL-STRATEGY/SKILL.md) and the
 incremental row of [pipeline-check-selection](../PIPELINE-CHECK-SELECTION/SKILL.md#pick-by-what-changed).
+
+`--full-refresh` matters from the second push on. The pull request keeps its
+schema between pushes, and by default `dbt clone` leaves an existing relation
+in place. Without the flag, the second push's build runs the incremental branch
+on the table the first push's CI build wrote, not on production's. Checked on
+dbt 1.12: a second clone into a reused schema reported `No-op` and kept the CI
+table, and with `--full-refresh` it replaced it.
 
 ## Optional: build empty first
 

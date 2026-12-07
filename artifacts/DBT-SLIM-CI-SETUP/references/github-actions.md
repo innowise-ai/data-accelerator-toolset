@@ -48,6 +48,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: requirements-ci.txt
 
       - run: pip install -r requirements-ci.txt
 
@@ -99,7 +100,7 @@ jobs:
       - name: Clone production incremental models into the PR schema
         run: |
           dbt clone --select "state:modified+,config.materialized:incremental" \
-            --state prod-artifacts --target ci
+            --state prod-artifacts --target ci --full-refresh
 
       - name: Build and test what changed
         run: |
@@ -115,6 +116,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: requirements-ci.txt
       - run: pip install -r requirements-ci.txt
       - run: dbt deps
       - run: dbt run-operation drop_pr_schemas --target ci
@@ -149,15 +151,21 @@ build.
 Close events are missed when a teardown job fails or is cancelled. A scheduled
 workflow catches what they leave:
 
-1. List the open pull requests: `gh pr list --state open --json number --jq '.[].number'`.
+1. List the open pull requests:
+   `gh pr list --state open --limit 1000 --json number --jq '.[].number'`.
+   Without `--limit`, `gh` returns at most 30, and every open pull request
+   past the thirtieth looks closed. If the list comes back with as many numbers
+   as the limit, stop the sweep: it may be cut short.
 2. List the `ci_pr_` schemas in the CI database. This query is warehouse
    specific; on Snowflake, `show terse schemas in database <ci database>`.
 3. For each pull request number found in a schema name and not in the open
    list, run `dbt run-operation drop_pr_schemas --target ci` with
    `DBT_PR_NUMBER` set to that number.
 
-Step 3 reuses the teardown macro, so the sweep drops the same schemas and has
-the same guard against touching anything outside `ci_pr_<n>`.
+Step 3 reuses the teardown macro. It lists the schemas from the warehouse, not
+from main's models, so it also drops a schema that only the closed pull
+request's branch created. It has the same guard against touching anything
+outside `ci_pr_<n>`.
 
 ## GitLab CI
 
