@@ -1076,7 +1076,7 @@
     },
     {
       "id": "PROJECT-ADAPTATION",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "source_path": "artifacts/PROJECT-ADAPTATION",
       "applies_to": {},
       "strength": "on-demand",
@@ -1090,7 +1090,8 @@
           "Binds generic terminology and examples to actual repository conventions",
           "Shows proposed adaptations and asks only about material ambiguity",
           "Preserves generic instructions and refreshes a separate project context section",
-          "Keeps context inside the installed skills without changing agent rules files"
+          "Keeps context inside the installed skills without changing agent rules files",
+          "On request, finds conflicting instructions between installed skills and resolves the ones a project fact decides"
         ]
       }
     },
