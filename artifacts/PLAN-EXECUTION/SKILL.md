@@ -23,11 +23,17 @@ something breaks, the search space is everything you did; when one step lands an
 something breaks, the search space is that step.
 
 ```text
-implement step  →  run its done-condition  →  commit  →  next step
+implement step  →  run its done-condition  →  record a rollback point  →  next step
 ```
 
-Keep the repository working at each boundary. A commit that does not build is not a
-revert point, and revert points are the reason for working in steps at all.
+The rollback point is a commit, unless the repository, the user or the process
+running the plan says otherwise. When one does, its rule wins:
+[project-adaptation](../PROJECT-ADAPTATION/SKILL.md), for example, leaves its
+changes uncommitted for review. Without a commit, note in the plan what each step
+changed, file by file, so a reviewer can still tell the steps apart and undo one.
+
+Keep the repository working at each boundary. A rollback point that does not build
+is not a revert point, and revert points are the reason for working in steps at all.
 
 If a step turns out to be larger than planned, split it rather than letting it grow.
 A step that has been in progress far longer than the ones around it is a signal that
@@ -85,7 +91,7 @@ planned work to be correct, fix it — and say so explicitly, because it is now 
 a change nobody planned for.
 
 The exception that is not really an exception: a defect that makes the current step
-wrong is not adjacent, it is in the way. Fix it as its own commit, clearly labelled.
+wrong is not adjacent, it is in the way. Fix it as its own step, clearly labelled.
 
 ## Keep the plan honest
 
@@ -141,8 +147,8 @@ in-progress work clearly marked, no half-applied edits with no explanation.
 ## Guardrails
 
 - Do not skip a step's verification because the code "obviously works".
-- Do not batch several steps into one commit to save time. The time is saved from
-  the diagnosis you will need later.
+- Do not batch several steps into one rollback point to save time. The time is
+  saved from the diagnosis you will need later.
 - Do not silently change the approach. Adapting details is fine; changing the shape
   of the solution is a decision to raise.
 - Do not expand scope because you are already in the file.
