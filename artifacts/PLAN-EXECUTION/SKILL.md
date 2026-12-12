@@ -136,6 +136,7 @@ the next person needs is:
 - The open question, if that is the blocker, with the options
 - Anything discovered that changes the remaining plan
 - The commands they will need, each saying whether it was run in this session
+  and, if not, where it came from
 
 Leave the repository in a state someone else can pick up: committed work green,
 in-progress work clearly marked, no half-applied edits with no explanation.
@@ -156,7 +157,8 @@ assumed is fair to revisit, so say which it was.
 ### Decisions
 - Incremental strategy: `merge` on `order_id`.
   - `append` rejected: the source re-sends changed orders under the same
-    `order_id`, and append keeps both versions.
+    `order_id`, and append keeps both versions. Measured: 2% of yesterday's
+    load repeated an `order_id` already in the table.
   - `insert_overwrite` by day rejected: changes arrive up to 30 days late, so
     each run would rewrite 30 partitions. Assumed, not measured; revisit if the
     late window shrinks.
@@ -164,9 +166,13 @@ assumed is fair to revisit, so say which it was.
 
 **Say which commands were run.** A command copied from the plan looks exactly like
 one that just passed, and the next agent will treat anything listed as known to
-work. Label each one "run in this session", with what it returned, or "copied from
-the plan". List the command as it was actually run: the same command with another
-target or selector is a different claim. This is the distinction
+work. Label each one "run in this session", with what it returned, or "not run"
+with where it came from: copied from the plan, written in this session, or carried
+over from an earlier handover, whose result is that session's claim and not yours.
+List the command as it was actually run: the same command with another target or
+selector is a different claim. Change it in one way only: replace a credential with
+the variable it comes from (`--token "$RECON_API_TOKEN"`), as the next paragraph
+explains. This is the distinction
 [completion-verification](../COMPLETION-VERIFICATION/SKILL.md) draws between a
 check that passed and one that never ran, carried into the note.
 
@@ -176,8 +182,11 @@ check that passed and one that never ran, carried into the note.
   52 tests pass
 - `dbt build -s fct_orders --full-refresh --target dev` - run in this session:
   fails `unique_fct_orders_order_id` (step 3 is about this)
-- `python scripts/reconcile_orders.py --since 2026-10-01` - copied from the
-  plan, not run
+- `python scripts/reconcile_orders.py --since 2026-10-01` - not run, copied
+  from the plan
+- `dbt test -s fct_orders --target dev` - not run, written in this session
+- `dbt source freshness --target dev` - not run, carried over from the
+  previous handover, which reports it passing
 ```
 
 **Keep secrets and data out of it.** A handover is written for someone else and
