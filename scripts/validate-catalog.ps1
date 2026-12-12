@@ -918,6 +918,166 @@ function Test-CatalogUpstreamFiles {
     }
 }
 
+function Test-CatalogJsonObject {
+    <#
+        Whether a value parsed from JSON is an object rather than a scalar, a
+        list or null - the one shape whose fields can be compared one by one.
+    #>
+    param(
+        [AllowNull()]
+        $Value
+    )
+
+    return $null -ne $Value -and $Value -isnot [string] -and $Value -isnot [ValueType] -and
+        $Value -isnot [System.Collections.IList]
+}
+
+function ConvertTo-CatalogCanonicalJson {
+    <#
+        One spelling of a parsed JSON value, so two files can be compared by
+        meaning rather than by layout: object keys sorted ordinally, no
+        whitespace. List order is kept, because it is meaning - the order of
+        presentation benefits is the order a user reads them in.
+    #>
+    param(
+        [AllowNull()]
+        $Value
+    )
+
+    if ($null -eq $Value) { return 'null' }
+    if ($Value -is [string]) { return (ConvertTo-Json -InputObject $Value -Compress) }
+    if ($Value -is [bool]) { return $Value.ToString().ToLowerInvariant() }
+    if ($Value -is [ValueType]) { return [string]$Value }
+
+    if ($Value -is [System.Collections.IList]) {
+        $items = foreach ($item in $Value) { ConvertTo-CatalogCanonicalJson -Value $item }
+        return '[' + (@($items) -join ',') + ']'
+    }
+
+    $names = [string[]]@($Value.PSObject.Properties | ForEach-Object { $_.Name })
+    [Array]::Sort($names, [StringComparer]::Ordinal)
+    $pairs = foreach ($name in $names) {
+        (ConvertTo-Json -InputObject $name -Compress) + ':' + (ConvertTo-CatalogCanonicalJson -Value $Value.$name)
+    }
+    return '{' + (@($pairs) -join ',') + '}'
+}
+
+function Compare-CatalogJsonValue {
+    <#
+        The differences between two parsed JSON values, as one record per
+        differing field path. Objects are walked so a difference is reported
+        where it is - 'presentation.summary', not the whole card; anything else
+        is compared whole.
+    #>
+    param(
+        # Empty at the top level; nested fields are joined to it with '.'.
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string] $Path,
+
+        [AllowNull()]
+        $Expected,
+
+        [AllowNull()]
+        $Actual
+    )
+
+    if ((Test-CatalogJsonObject $Expected) -and (Test-CatalogJsonObject $Actual)) {
+        $names = [System.Collections.Generic.List[string]]::new()
+        foreach ($property in @($Expected.PSObject.Properties) + @($Actual.PSObject.Properties)) {
+            if (-not $names.Contains($property.Name)) { $names.Add($property.Name) }
+        }
+
+        foreach ($name in $names) {
+            $inExpected = $null -ne $Expected.PSObject.Properties[$name]
+            $inActual = $null -ne $Actual.PSObject.Properties[$name]
+            if (-not $inActual) {
+                [pscustomobject]@{ Path = "$Path.$name"; Kind = 'Missing'; Expected = (ConvertTo-CatalogCanonicalJson $Expected.$name); Actual = $null }
+            } elseif (-not $inExpected) {
+                [pscustomobject]@{ Path = "$Path.$name"; Kind = 'Extra'; Expected = $null; Actual = (ConvertTo-CatalogCanonicalJson $Actual.$name) }
+            } else {
+                Compare-CatalogJsonValue -Path "$Path.$name" -Expected $Expected.$name -Actual $Actual.$name
+            }
+        }
+        return
+    }
+
+    $expectedJson = ConvertTo-CatalogCanonicalJson -Value $Expected
+    $actualJson = ConvertTo-CatalogCanonicalJson -Value $Actual
+    if ($expectedJson -cne $actualJson) {
+        [pscustomobject]@{ Path = $Path; Kind = 'Different'; Expected = $expectedJson; Actual = $actualJson }
+    }
+}
+
+function Test-CatalogMetadataAgreement {
+    <#
+        An artifact's metadata.json against its index entry, field for field.
+
+        The index is authoritative: it is the only file the installer holds when
+        it decides what to fetch, so a metadata.json that disagrees changes
+        nothing at install time. It still ships inside every installed copy and
+        is what a reader of the directory believes, so a disagreement is a file
+        that lies about the artifact it sits in.
+
+        An artifact without a metadata.json is not checked. An upstream artifact
+        has none by design, and the transport fixtures carry none.
+    #>
+    param(
+        [Parameter(Mandatory)]
+        [string] $Root,
+
+        [Parameter(Mandatory)]
+        [string] $Id,
+
+        [Parameter(Mandatory)]
+        [string] $SourcePath,
+
+        [Parameter(Mandatory)]
+        $Artifact
+    )
+
+    $metadataPath = Join-Path (Join-Path $Root $SourcePath) 'metadata.json'
+    if (-not (Test-Path -LiteralPath $metadataPath -PathType Leaf)) { return }
+
+    $metadata = $null
+    try {
+        $metadata = Get-Content -LiteralPath $metadataPath -Raw -Encoding utf8 | ConvertFrom-Json -ErrorAction Stop
+    } catch {
+        Add-CatalogError "Artifact $Id has a metadata.json that is not valid JSON: $($_.Exception.Message)"
+        return
+    }
+
+    if (-not (Test-CatalogJsonObject $metadata)) {
+        Add-CatalogError "Artifact $Id has a metadata.json that is not a JSON object."
+        return
+    }
+
+    # upstream is the one index field with no counterpart: an upstream
+    # artifact's directory holds no metadata.json, and a house artifact has no
+    # upstream to repeat.
+    $indexView = [pscustomobject]@{}
+    foreach ($property in $Artifact.PSObject.Properties) {
+        if ($property.Name -cne 'upstream') {
+            $indexView | Add-Member -NotePropertyName $property.Name -NotePropertyValue $property.Value
+        }
+    }
+
+    foreach ($difference in @(Compare-CatalogJsonValue -Path '' -Expected $indexView -Actual $metadata)) {
+        $field = $difference.Path.TrimStart('.')
+        switch ($difference.Kind) {
+            'Missing' {
+                Add-CatalogError "Artifact $Id metadata.json has no '$field', which its index entry declares as $($difference.Expected). The two must agree field for field."
+            }
+            'Extra' {
+                Add-CatalogError "Artifact $Id metadata.json declares '$field' as $($difference.Actual), which its index entry does not. The two must agree field for field."
+            }
+            default {
+                Add-CatalogError "Artifact $Id metadata.json has $field $($difference.Actual), but the index says $($difference.Expected). The index decides what installs; make metadata.json say the same."
+            }
+        }
+    }
+}
+
 function Test-CatalogRequiresDeclared {
     <#
         An artifact that ships code to run - a scripts directory or a Python
@@ -1125,6 +1285,12 @@ if (-not [string]::IsNullOrWhiteSpace($CatalogRoot)) {
             $nameKey = $skill.Name.ToUpperInvariant()
             if (-not $skillNames.Contains($nameKey)) { $skillNames[$nameKey] = @() }
             $skillNames[$nameKey] += , @{ Id = $artifactId; Name = $skill.Name; Upstream = $isUpstream }
+        }
+
+        $isFixture = $null -ne $artifact.PSObject.Properties['fixture'] -and $artifact.fixture -eq $true
+        if (-not $isUpstream -and -not $isFixture) {
+            Test-CatalogMetadataAgreement -Root $CatalogRoot -Id $artifactId -SourcePath ([string]$artifact.source_path) `
+                -Artifact $artifact
         }
 
         if ($null -eq $artifact.PSObject.Properties['requires']) {
