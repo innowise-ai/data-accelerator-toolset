@@ -84,9 +84,9 @@ args = {
 }
 ```
 
-- **`start_date` is fixed, never dynamic.** `pendulum.now()` or `days_ago(1)` makes
-  the schedule move every time the file is parsed, so runs are skipped or
-  duplicated unpredictably.
+- **`start_date` is fixed, never dynamic.** `pendulum.now()` moves the schedule
+  every time the file is parsed, and `days_ago(1)` moves it once a day, so runs
+  are skipped or duplicated unpredictably.
 - **Use `pendulum` with an explicit `tz`.** A naive datetime picks up whatever the
   scheduler host is set to, and the DAG fires at a different wall-clock hour in
   another environment.
