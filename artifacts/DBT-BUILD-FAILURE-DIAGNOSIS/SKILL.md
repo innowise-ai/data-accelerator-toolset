@@ -44,13 +44,16 @@ error surfaced, not usually the place it originated.
 
 ```bash
 grep -E "ref\(|source\(" models/marts/my_model.sql   # what this model depends on
-dbt show --select stg_orders --limit 5               # what that dependency emits
+cat models/staging/stg_orders.sql                    # the columns that dependency emits
+dbt show --inline "select order_id, status, ordered_at from {{ ref('stg_orders') }}" --limit 5
 ```
 
 Compare the columns the upstream model actually produces against what your model
-assumes. A renamed column in staging produces an error in every downstream model at
-once, and fixing them one at a time by patching each downstream `select` spreads
-the damage instead of repairing it.
+assumes. Select the ones your model uses by name: a column that is missing or
+renamed upstream then fails this query with the same error, one level closer to
+its cause. A renamed column in staging produces an error in every downstream
+model at once, and fixing them one at a time by patching each downstream `select`
+spreads the damage instead of repairing it.
 
 **If the model holds personal data, select keys and safe columns only.** Rows that
 `dbt show` prints land in the agent's context, and that context is sent to a model

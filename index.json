@@ -463,8 +463,14 @@
       "topics": ["refactoring"],
       "scope": "project",
       "requires": {
-        "tools": ["dbt Core CLI with the project's warehouse adapter"],
-        "access": ["Warehouse credentials in profiles.yml for a target the agent may build into"]
+        "tools": [
+          "dbt Core CLI with the project's warehouse adapter",
+          "A SQL client for the warehouse, to create and drop one comparison table in the dev schema"
+        ],
+        "access": [
+          "Warehouse credentials in profiles.yml for a target the agent may build into",
+          "A role that can create and drop tables in the dev schema, usable from that SQL client"
+        ]
       },
       "presentation": {
         "name": "Refactor a dbt model and prove output is unchanged",
