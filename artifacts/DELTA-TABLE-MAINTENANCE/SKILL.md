@@ -165,10 +165,10 @@ with `CREATE TABLE ... CLUSTER BY ... AS SELECT` and switch readers to it.
 
 **Clustering upgrades the table protocol** (writer version 7 with the
 clustering and domain metadata features; Databricks documents reader version 3
-as well). A protocol upgrade cannot be undone,
-and engines that do not support those features can no longer write the table.
-Check other writers before enabling it; the same holds for deletion vectors
-below.
+as well). This upgrade cannot be undone: clustering is not among the features
+`DROP FEATURE` can remove, and engines that do not support those features can
+no longer write the table. Check other writers before enabling it. Deletion
+vectors differ: they can be dropped later, at a cost (see below).
 
 **Keep Z-ORDER for tables that already use it** and cannot move yet, including
 partitioned tables on runtimes without the in-place conversion. It cannot be
@@ -270,9 +270,17 @@ the feature can no longer read the table at all: older Databricks runtimes
 (before 12.2 LTS), older Delta Lake (before 2.3), and other engines and
 connectors that read Delta files directly. Check every reader before enabling
 them, because setting the property back to `false` stops new vectors but does
-not downgrade the protocol. Removing the feature itself is a separate operation
-(Databricks Runtime 16.4 and later, Delta Lake 3.0 and later) that rewrites the
-affected files and truncates history, so plan it like any protocol change.
+not downgrade the protocol. Removing the feature is a separate operation,
+`ALTER TABLE <table> DROP FEATURE deletionVectors`, available in Databricks
+Runtime 16.4 LTS and later and in Delta Lake 4.0 and later (Databricks Runtime
+14.3 LTS has a legacy form that truncates history). It rewrites every file that
+carries deletion vectors, writes protected checkpoints and downgrades the
+protocol; table history stays readable. Only writers that do not support the
+`checkpointProtection` feature need the further `DROP FEATURE ... TRUNCATE
+HISTORY` step, which runs twice at least 24 hours apart and removes the history
+older than 24 hours, ending time travel to it. Plan a drop like a large
+`OPTIMIZE`: it adds storage until `VACUUM` and competes with concurrent
+writes.
 
 ## Physically deleting data
 
@@ -363,10 +371,12 @@ history and `VACUUM ... DRY RUN` change nothing and can be run freely.
 Everything else runs only with the user's confirmation each time, with what it
 changes stated: `OPTIMIZE` and `REORG` rewrite files and add storage until the
 next `VACUUM`; a clustering or property change alters every later write; enabling
-clustering or deletion vectors upgrades the protocol, which cannot be undone;
-`VACUUM` deletes old versions for good. For `VACUUM`, state the retention
-in force, the oldest version that will remain readable, and the `DRY RUN`
-count. Run maintenance in a development or test copy first where one exists.
+clustering upgrades the protocol, which cannot be undone; enabling deletion
+vectors upgrades it until a `DROP FEATURE` rewrites the affected files;
+`TRUNCATE HISTORY` and `VACUUM` delete old versions for good. For `VACUUM`,
+state the retention in force, the oldest version that will remain readable,
+and the `DRY RUN` count. Run maintenance in a development or test copy first
+where one exists.
 
 The privileges these commands need are not all documented. In Unity Catalog,
 setting table properties needs `MODIFY`, changing predictive optimization needs
