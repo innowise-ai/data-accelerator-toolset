@@ -295,7 +295,7 @@
     },
     {
       "id": "DBT-BUILD-FAILURE-DIAGNOSIS",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "source_path": "artifacts/DBT-BUILD-FAILURE-DIAGNOSIS",
       "applies_to": {
         "frameworks": ["dbt"]
@@ -411,7 +411,7 @@
     },
     {
       "id": "DBT-MODEL-BUILD-VERIFY",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "source_path": "artifacts/DBT-MODEL-BUILD-VERIFY",
       "applies_to": {
         "frameworks": ["dbt"]
@@ -455,7 +455,7 @@
     },
     {
       "id": "DBT-MODEL-REFACTORING",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "source_path": "artifacts/DBT-MODEL-REFACTORING",
       "applies_to": {
         "frameworks": ["dbt"]
@@ -464,8 +464,14 @@
       "topics": ["refactoring"],
       "scope": "project",
       "requires": {
-        "tools": ["dbt Core CLI with the project's warehouse adapter"],
-        "access": ["Warehouse credentials in profiles.yml for a target the agent may build into"]
+        "tools": [
+          "dbt Core CLI with the project's warehouse adapter",
+          "A SQL client for the warehouse, to create and drop one comparison table in the dev schema"
+        ],
+        "access": [
+          "Warehouse credentials in profiles.yml for a target the agent may build into",
+          "A role that can create and drop tables in the dev schema, usable from that SQL client"
+        ]
       },
       "presentation": {
         "name": "Refactor a dbt model and prove output is unchanged",
@@ -479,7 +485,7 @@
     },
     {
       "id": "DBT-MODEL-TESTING",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "source_path": "artifacts/DBT-MODEL-TESTING",
       "applies_to": {
         "frameworks": ["dbt"]
@@ -498,6 +504,38 @@
           "Chooses tests by what the column is, not by habit",
           "Covers keys, relationships and accepted values where they matter",
           "Gives a procedure for what to do when a test fails"
+        ]
+      }
+    },
+    {
+      "id": "DBT-SLIM-CI-SETUP",
+      "version": "0.1.0",
+      "source_path": "artifacts/DBT-SLIM-CI-SETUP",
+      "applies_to": {
+        "frameworks": ["dbt"]
+      },
+      "strength": "on-demand",
+      "topics": ["testing", "development-process"],
+      "scope": "project",
+      "requires": {
+        "tools": [
+          "dbt Core CLI with the project's warehouse adapter",
+          "SQLFluff with sqlfluff-templater-dbt",
+          "A CI system that runs on pull requests"
+        ],
+        "access": [
+          "A CI warehouse role that can create and drop ci_pr_ schemas in a CI database and read the production relations it defers to, with no write access to production",
+          "Read access to where the production job publishes manifest.json"
+        ]
+      },
+      "presentation": {
+        "name": "Set up dbt CI that builds only what a pull request changed",
+        "summary": "Sets up Slim CI for a dbt project: cheap checks first, then state:modified+ deferred to production in a schema per pull request.",
+        "benefits": [
+          "Orders checks by cost, so a broken ref fails in seconds without the warehouse",
+          "Builds only changed models and their children, reading the rest from production",
+          "Detects a stale production manifest before it makes CI check the wrong models",
+          "Gives each pull request its own schema and drops it when the pull request closes"
         ]
       }
     },
@@ -823,7 +861,7 @@
     },
     {
       "id": "PLAN-EXECUTION",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "source_path": "artifacts/PLAN-EXECUTION",
       "applies_to": {},
       "strength": "on-demand",
@@ -1045,7 +1083,7 @@
     },
     {
       "id": "PROJECT-ADAPTATION",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "source_path": "artifacts/PROJECT-ADAPTATION",
       "applies_to": {},
       "strength": "on-demand",
