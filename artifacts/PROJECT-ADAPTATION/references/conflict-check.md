@@ -62,18 +62,30 @@ repository, could tell which instruction applies.
   as a project fact.
 
 Before calling anything a catalog conflict, check that both lines came from the
-install. Version control history of the installed file shows whether a line was
-added by hand; a hand-added line is the project's own, and is a project conflict
-at most.
+install. Lines inside the project adaptation markers are the project's own. For
+the rest, compare the installed file with the catalog: if its hash matches the
+one `.accelerator/registry.json` recorded, every line came from the install;
+otherwise read the artifact's catalog text at the installed `toolset_ref` and
+compare line by line. A line the catalog text lacks was added by hand; it is the
+project's own, and a project conflict at most. Version control history does not
+settle this: an install and a hand edit committed together look alike, and an
+untracked copy has no history. If the catalog text cannot be read, say in the
+report that the line's origin is unconfirmed.
 
 ## Record a project resolution
 
 Write the entry in the project context section of the skill whose instruction
 changes here, usually the one whose generic rule gives the wrong answer in this
 repository. Write it in both skills when the agent may load either one alone and
-act on it. Each entry states the fact, its consequence for the skill's
-instruction, the other skill's name and the source, as in the example in
-SKILL.md.
+act on it. Write only to selected targets, never to this adaptation skill: the
+check reads earlier installs too, and writing an entry would turn one of them into
+a locally edited copy that no longer receives catalog updates, which the user did
+not choose. When the skill that should hold the entry is not selected, ask the
+user in the preview to add it to the scope. In automatic mode, do not widen the
+scope: list the conflict under **Open** with the skill that needs adding.
+
+Each entry states the fact, its consequence for the skill's instruction, the
+other skill's name and the source, as in the example in SKILL.md.
 
 Write the fact, not an override such as "ignore the not_null rule". A fact stays
 true when the catalog wording changes; a bare override outlives the reason for it
@@ -108,8 +120,9 @@ Resolved
   Chose: <the resulting behaviour>. Why: <the repository fact and its source>.
   Written to: <installed SKILL.md path>, project context section.
 
-Open (no evidence in the repository either way)
-- <conflict>: <both lines>, <what would decide it>
+Open (no evidence in the repository either way, or the skill that should hold
+the entry is not selected)
+- <conflict>: <both lines>, <what would decide it, or the skill to add to the scope>
 
 Catalog conflicts (reported, not edited)
 - <conflict>: <both lines>; feedback offered

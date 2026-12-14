@@ -1,6 +1,6 @@
 ---
 name: project-adaptation
-description: Adapt installed toolset skills to a project repository by adding its paths, commands, terminology and examples inside each installed SKILL.md. Use after installation or to refresh those bindings when the project changes.
+description: Adapt installed toolset skills to a project repository by adding its paths, commands, terminology and examples inside each installed SKILL.md and, on request, check the installed skills for conflicting instructions. Use after installation, to refresh those bindings when the project changes, or when asked to check the installed skills for conflicts.
 ---
 
 # Adapt installed skills to this project
@@ -103,7 +103,9 @@ false ones.
 
 Read the newly installed skills against all installed toolset skills, earlier
 installs and this one included, and list each conflict with both files, lines and
-the situation in which both apply.
+the situation in which both apply. This skill is read, never written: it stays
+excluded from adaptation, so a project conflict with it is recorded only in the
+other skill's section, and a catalog conflict with it is reported like any other.
 [references/conflict-check.md](references/conflict-check.md) covers how to find
 candidate pairs, what does not count as a conflict, and the report formats. Then
 classify each conflict, because the two kinds need opposite handling:
@@ -116,8 +118,10 @@ classify each conflict, because the two kinds need opposite handling:
   fix never arrives here. The maintainers also never learn of a bug that every
   other project still has.
 - **Project conflict:** each skill is right in general, and a fact about this
-  repository decides which applies here: the team's commit practice, which models
-  hold personal data, which foreign keys may be null by business rule. Recording
+  repository decides which applies here: which models hold personal data, which
+  foreign keys may be null by business rule, a commit practice that the project's
+  own agent rules set. Without such a project rule, two unconditional commit
+  instructions are a catalog conflict, not a project one. Recording
   project facts is what this skill already does, so resolve it with an entry in
   the project context section, sourced like any other binding. Never resolve it
   by editing text outside that section.
@@ -143,8 +147,10 @@ writing. For an existing section, show a diff. Then stop and wait for the user t
 confirm, change or drop items; write nothing before that. The installed skills are
 usually committed and shared with the team, so an edit to them is a team change,
 not a local note. The one exception is conflict resolution in automatic mode,
-which the user asked for explicitly: those entries are written without this stop
-and listed in the summary instead, while every other binding still waits here.
+which the user asked for explicitly: the user is not asked about those entries.
+They appear in the preview as already decided and are listed in the summary. They
+are written in the same write, into the same managed section, as the bindings the
+user confirms here; when they are the only changes, write them without the stop.
 
 ## Write inside each installed SKILL.md
 
@@ -193,7 +199,8 @@ If there is no substantive change, leave the file unchanged. If markers are
 duplicated or incomplete, report the affected file rather than guessing which text
 can be replaced.
 
-After editing, inspect the diff against the pre-edit content of every target,
+Take the pre-edit content of every target before the first write. After editing,
+inspect the diff against it for every target,
 including ignored or untracked files that an ordinary `git diff` may omit. Check
 that only the intended managed sections changed, each has one marker pair, and the
 frontmatter and generic body remain intact. Verify referenced paths and commands
