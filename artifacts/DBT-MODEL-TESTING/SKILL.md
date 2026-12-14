@@ -36,9 +36,20 @@ Not every column deserves a test. These do:
 | Role | Tests | Why |
 |---|---|---|
 | Primary key | `unique` **and** `not_null` | Together they assert the grain. Either alone does not |
-| Foreign key | `not_null`, `relationships` | Catches orphans — rows pointing at parents that no longer exist |
+| Foreign key | `relationships`; `not_null` only when the relationship is required | `relationships` catches orphans — rows pointing at parents that no longer exist |
 | Categorical | `accepted_values` | Catches new values appearing upstream without warning |
 | Required business field | `not_null` | The columns whose absence makes the row meaningless |
+
+**A foreign key gets `not_null` only when a null has no business meaning.** Some
+nulls are valid: an order placed as a guest checkout has no customer.
+[dbt-model-descriptions](../DBT-MODEL-DESCRIPTIONS/SKILL.md) asks every foreign
+key's description to say what a null means, so read what it says, not whether it
+says something. When it names a case where the null is valid, a `not_null` test
+contradicts the documentation and fails on rows that are correct. Nothing is lost
+by leaving it off: `relationships` skips nulls, so it still catches every non-null
+key with no parent. When the description says the key is never null, or names no
+valid case, the relationship is required and `not_null` belongs on it: without it,
+an upstream bug that nulls the key passes every test.
 
 **`unique` and `not_null` on the primary key are the pair that matters.** They are
 the executable statement of the model's grain. A model whose key is unique and
@@ -103,6 +114,8 @@ absent: it produces noise while implying coverage.
 
 - Adding `dbt_utils` tests without checking `packages.yml`
 - A primary key with `unique` but not `not_null`, or the reverse
+- `not_null` on a foreign key whose description says a null is valid
+- Dropping `not_null` from a required foreign key because `relationships` is already there
 - Loosening a test so it passes, without establishing why it failed
 - `accepted_values` populated from today's distinct values rather than confirmed rules
 - Downgrading a genuine failure to `warn` and leaving it
