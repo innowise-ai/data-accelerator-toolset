@@ -40,11 +40,19 @@ first turns that into a question you can answer while reading the source, rather
 than a bug someone finds in a dashboard.
 
 If the model has upstream models you have not read, look at the data before
-assuming its shape:
+assuming its shape. Take the column names from the upstream model's SQL or YAML,
+then select the key and the columns your model uses:
 
 ```bash
-dbt show --select stg_orders --limit 10
+dbt show --inline "select order_id, status, ordered_at from {{ ref('stg_orders') }}" --limit 10
 ```
+
+**If the model holds personal data, select keys and safe columns only.** Rows that
+`dbt show` prints land in the agent's context, and that context is sent to a model
+provider (see
+[sensitive-data-handling](../SENSITIVE-DATA-HANDLING/SKILL.md#where-it-must-never-arrive)).
+On such a model, select the key and the columns you are checking, or aggregate.
+Never `select *`, and never a bare `dbt show --select`, which returns every column.
 
 ## Build, do not compile
 
@@ -65,13 +73,14 @@ model reaches review.
 A successful build means the SQL ran. It does not mean the answer is right.
 
 ```bash
-dbt show --select my_model --limit 10
+dbt show --inline "select customer_id, first_order_at, lifetime_revenue from {{ ref('my_model') }}" --limit 10
 ```
 
-Check the column names against what was asked for, spelling included. Check that
-the row count is plausible for the grain you pinned — a model at one row per
-customer that returns more rows than there are customers has a fan-out. Check
-whether the NULLs are the ones you expect.
+Select the columns that were asked for, by the names they were asked for: a
+misspelled or missing column then fails the query instead of passing unnoticed.
+Check that the row count is plausible for the grain you pinned — a model at one
+row per customer that returns more rows than there are customers has a fan-out.
+Check whether the NULLs are the ones you expect.
 
 For anything computed, verify one row by hand:
 
@@ -115,6 +124,7 @@ error itself.
 
 - Declaring done after `dbt compile`, without ever running the model
 - Reading the build's exit code and not the data it produced
+- Printing whole rows of a model that holds personal data to check its shape
 - Writing SQL before reading how the project's existing models are written
 - Assuming the table exists because the `.sql` file exists
 - Adjusting SQL repeatedly against the same error instead of reassessing the approach
