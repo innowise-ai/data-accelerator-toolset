@@ -569,9 +569,9 @@ Artifacts derived from this source:
   DATA-QUALITY-CONTROLS      <- skills/implementing-data-quality-checks
   DBT-MODEL-TESTING          <- skills/implementing-data-quality-checks
   DBT-SLIM-CI-SETUP          <- skills/implementing-data-cicd
-  PIPELINE-OUTPUT-REVIEW     <- skills/implementing-data-quality-checks
   IDEMPOTENT-WRITE-DESIGN    <- skills/writing-idempotent-transformations
   MEDALLION-LAYER-BOUNDARIES <- skills/designing-medallion-architecture
+  PIPELINE-OUTPUT-REVIEW     <- skills/implementing-data-quality-checks
   SCHEMA-EVOLUTION-PLANNING  <- skills/handling-schema-evolution
   SPARK-JOB-TUNING <- skills/optimizing-pyspark-jobs
                       skills/optimizing-sql-queries/references/ENGINES.md
