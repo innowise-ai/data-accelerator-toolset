@@ -56,8 +56,10 @@ replica stores its own statistics), so an index unused on the primary may
 serve reads on a replica.
 
 Duplicate indexes: **medium** for any exact duplicate, whatever the counters
-say, because one copy is pure overhead. Merge with an unused-index row for the
-same table into one finding and propose dropping only one copy (see
+say, because one copy is pure overhead. When an unused-index row names one of
+the indexes in the duplicate group, merge the two into one finding and propose
+dropping only one copy; an unrelated unused index on the same table stays its
+own finding (see
 `SKILL.md`).
 
 ## pg-missing-indexes
@@ -81,16 +83,17 @@ it; otherwise it carries a `-- TODO:` for the column and a precondition to run
   metric set; grade high only when the data shows it, otherwise note it under
   "Cannot tell from the data".
 
-`est_rows = -1` means the table was never analysed; treat the size as unknown,
-not small.
+On PostgreSQL 14 and later, `est_rows = -1` means the table was never vacuumed
+or analysed. On 13 and older the same state shows as 0, so there a 0 means
+"unknown or empty", not small. Treat both as an unknown size.
 
 ## pg-dead-tuples
 
 - **ok**: `dead_pct` under 10.
-- **low**: 10 to 20.
-- **medium**: 20 to 50, or never vacuumed (`last_vacuum` and `last_autovacuum`
+- **low**: 10 or more and under 20.
+- **medium**: 20 or more and under 50, or never vacuumed (`last_vacuum` and `last_autovacuum`
   null) with over 100,000 dead rows.
-- **high**: over 50.
+- **high**: 50 or more.
 
 The percentages are **(default)**, anchored on one documented value:
 `autovacuum_vacuum_scale_factor` defaults to 0.2, so autovacuum normally starts
@@ -102,9 +105,9 @@ for the table, or blocked by an old transaction (check `pg-long-sessions`).
 By `used_pct` **(default)**:
 
 - **ok**: under 70.
-- **medium**: 70 to 85.
-- **high**: 85 to 95.
-- **critical**: over 95.
+- **medium**: 70 or more and under 85.
+- **high**: 85 or more and under 95.
+- **critical**: 95 or more.
 
 Once client connections reach `max_connections` minus
 `superuser_reserved_connections` (default 3), only superusers can connect, so
@@ -124,8 +127,8 @@ may contain data, so quote only enough of it to identify the statement.
 By `hit_pct` per database **(default)**:
 
 - **ok**: 99 or more.
-- **low**: 95 to 99.
-- **medium**: 90 to 95.
+- **low**: 95 or more and under 99.
+- **medium**: 90 or more and under 95.
 - **high**: under 90.
 
 The ratio sees only `shared_buffers`; a block served from the operating
@@ -145,10 +148,19 @@ By `xid_age` (and `mxid_age`, the same way):
 - **high**: over 1.0 billion **(default)**.
 - **critical**: over 1.5 billion **(default)**.
 
-Transaction IDs wrap at about two billion. The server starts warning when the
-oldest XID is 100 million transactions from that point, and refuses to assign
-new XIDs when fewer than three million are left, which stops all writes until a
-manual vacuum finishes.
+Transaction IDs wrap at about two billion. How close the server lets it get
+depends on the version, so read `server_version` before quoting a distance:
+
+| version | warnings start | server stops assigning new XIDs |
+|---|---|---|
+| 13 | 11 million from wraparound | fewer than 1 million left |
+| 16, 17 | 40 million from wraparound | fewer than 3 million left |
+| 18 | 100 million from wraparound | fewer than 3 million left |
+
+14 and 15 are not checked here; quote the documentation for that version
+rather than a neighbour's numbers. Once the server stops assigning XIDs, all
+writes stop until a manual vacuum finishes. The high and critical bands above
+sit well before any of these points on every version.
 
 ## pg-security-roles
 

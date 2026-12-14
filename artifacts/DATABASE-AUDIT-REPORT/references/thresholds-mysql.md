@@ -28,8 +28,11 @@ buffer pool reads) count since the server started. `uptime_s` in
 - **critical**: a thread stopped with a non-zero `io_last_errno` or
   `sql_last_errno`: the replica no longer applies changes.
 
-Only one of the two `SHOW` variants can succeed on a given version, so the
-other being `failed` is expected and is not a gap.
+On 5.7 only `my-replication.show-57` works and on 8.4 only
+`my-replication.show`, so the other one failing there is expected and is not a
+gap. On 8.0.22 and later 8.0 releases both statements work: when both are `ok`,
+report the lag once, and when either fails there, it is a real gap in the
+audit.
 
 ## my-top-queries
 
@@ -56,9 +59,10 @@ missed an index that had never been read. An index absent from this list is
 therefore not proven used.
 
 Duplicate indexes: **medium** for any row in `my-duplicate-indexes`. Propose
-dropping the `redundant_index_name`, keep the `dominant_index_name`, and merge
-with an unused-index row for the same table so the report never proposes
-dropping both (see `SKILL.md`).
+dropping the `redundant_index_name` and keep the `dominant_index_name`. When an
+unused-index row names one of those two indexes, merge it into the same
+finding, so the report never proposes dropping both; an unrelated unused index
+on the same table stays its own finding (see `SKILL.md`).
 
 ## my-full-scans
 
@@ -74,8 +78,11 @@ script still carries a precondition to `EXPLAIN` the statement on a copy.
 - **low**: `est_rows` under 10,000 **(default)**.
 - **medium**: any other.
 - **high**: the server is a replication source with `binlog_format = ROW`
-  (from `my-key-settings`) and the table is large: a replica applying a row
-  event on a table without a key searches the table for each row (inference
+  (from `my-key-settings`) and the table is large and updated or deleted
+  from. With the default row search (`INDEX_SCAN,HASH_SCAN`), a replica
+  applying an UPDATE or DELETE row event on a table with no usable index scans
+  the whole table once per event; inserts are not affected. On a large table
+  with frequent updates that is replication lag waiting to happen (inference
   about the replica's apply cost; the data shows only the source).
 
 Without a primary key or a unique NOT NULL index, InnoDB clusters the table on
@@ -85,19 +92,21 @@ estimate from `information_schema`.
 ## my-fragmentation
 
 - **ok**: `free_pct` under 20, or `free_bytes` under 100 MiB.
+- **low**: `free_pct` 20 or more and `free_bytes` 100 MiB or more but under
+  1 GiB **(default)**.
 - **medium**: `free_pct` 20 or more and `free_bytes` 1 GiB or more **(default)**.
 
 InnoDB reports a few MiB of `DATA_FREE` even on tiny tables (4 MiB on every
 small test table, 33 to 47 %), so a percentage alone flags every small table.
-Both conditions must hold.
+Both the percentage and the size must cross the band.
 
 ## my-connections
 
 By `max_used_connections` as a share of `max_connections` **(default)**:
 
 - **ok**: under 70 %.
-- **medium**: 70 to 85 %.
-- **high**: 85 to 100 %.
+- **medium**: 70 % or more and under 85 %.
+- **high**: 85 % or more.
 - **critical**: `refused_max_connections` over zero: clients were refused
   because `max_connections` was reached
   (`Connection_errors_max_connections`).
@@ -110,8 +119,8 @@ load; say which one you are reporting.
 By `hit_pct` **(default)**:
 
 - **ok**: 99 or more.
-- **low**: 95 to 99.
-- **medium**: 90 to 95.
+- **low**: 95 or more and under 99.
+- **medium**: 90 or more and under 95.
 - **high**: under 90.
 
 Grade only when `uptime_s` is at least 3600; a cold buffer pool after a restart
@@ -151,8 +160,15 @@ the collector says the instrument was enabled.
   disabled by default in 8.4 and removed in 9.0, so those accounts stop
   working on an upgrade.
 - **medium**: an account with `any_host = 1` and `has_super` or `has_grant`.
-- **critical**: an anonymous account (`anonymous = 1`) or an account with
-  `empty_password = 1`.
+- **critical**: an anonymous account (`anonymous = 1`), or an account with
+  `empty_password = 1` whose `plugin` is a password plugin
+  (`mysql_native_password`, `caching_sha2_password`, `sha256_password`):
+  anyone who knows the name can log in.
+- **info**: `empty_password = 1` with `auth_socket`, `unix_socket` or another
+  external plugin. Those plugins authenticate through the operating system or
+  an external service and keep no password, so the empty value is by design
+  (for example `root@localhost` on Debian and Ubuntu packages). List the
+  account so the reader knows it exists.
 
 An anonymous account is more than an open door. MySQL sorts accounts by the
 most specific host first and puts named users before anonymous ones only for
@@ -180,8 +196,9 @@ half-written.
 
 ## Version notes
 
-- `SHOW REPLICA STATUS` replaces `SHOW SLAVE STATUS` from 8.0.22; 5.7 has only
-  the old form and 8.4 only the new one.
+- `SHOW REPLICA STATUS` replaces `SHOW SLAVE STATUS` from 8.0.22, where the
+  old form still works as deprecated; 5.7 has only the old form and 8.4 only
+  the new one.
 - `ALGORITHM=INSTANT` for `ADD COLUMN` exists from 8.0.12, as the last column
   only, and at any position from 8.0.29. On 5.7 it is an unknown algorithm
   (error 1800); use `INPLACE`.

@@ -132,11 +132,12 @@ Two metrics can point at the same object and disagree about it. Duplicate
 indexes are the case that matters: `customers_email_idx` and
 `customers_email_idx2` on the same column are a duplicate pair, and the
 unused-index metric lists whichever copy the planner happened not to use. Drop
-both and every query that used either loses its index. So merge an unused-index
-row and a duplicate-index row for the same table into one finding: keep the copy
-that is used (or, when neither is, the one that backs a constraint or has the
-plainer name) and propose dropping only the other. Cite both metric ids in the
-evidence. The same applies to a missing-index finding and the top-queries row
+both and every query that used either loses its index. So when an
+unused-index row names one of the indexes in a duplicate group, merge the two
+into one finding: keep the copy that is used (or, when neither is, the one that
+backs a constraint or has the plainer name) and propose dropping only the
+other. Cite both metric ids in the evidence. An unused index on the same table
+that is not part of the duplicate group stays its own finding. The same applies to a missing-index finding and the top-queries row
 that shows its cost: one finding, two citations.
 
 ## The summary
@@ -179,11 +180,14 @@ summary and one fix script.
 The previous audit is the newest folder of the same profile, by the same exact
 name rule, that is older than the current one. Compare only when both
 `run.json` files have the same `engine`, the same `target` (host, port,
-database) and the same server major version. A profile that was pointed at a new
-server would otherwise report every table and index as new and every old one as
-removed. When they differ, write one line saying the comparison was skipped and
-which field differed, without printing the target values. A minor-version
-upgrade on the same target is itself a change worth listing.
+database) and the same server major version: the first number on PostgreSQL
+(`16` in `16.16`), the first two on MySQL (`8.0`, `8.4`). A profile that was
+pointed at a new server would otherwise report every table and index as new and
+every old one as removed. When they differ, write one line saying the
+comparison was skipped and which field differed, without printing the target
+values. A change within the major version on the same target (PostgreSQL
+`16.15` to `16.16`, MySQL `8.0.45` to `8.0.46`) is itself a change worth
+listing.
 
 When they match, report what moved: objects that appeared or went away (indexes,
 tables without a key, accounts), counters that crossed a threshold in either
@@ -227,11 +231,16 @@ files list the version where each form arrived.
 
 - Build an index with `CREATE INDEX CONCURRENTLY`. It cannot run inside a
   transaction block, so the file must not wrap it in `BEGIN`, and neither may
-  the tool that runs it. It waits for every transaction that holds an older
-  snapshot to finish, so one idle transaction can hold it for as long as that
-  session stays open: precede it with `SET lock_timeout = '5s'` (or the team's
-  value) and add a precondition that checks `pg_stat_activity` for old
-  transactions. If it is cancelled or fails, it leaves an index marked INVALID
+  the tool that runs it. It waits, at fixed points of the build, for
+  transactions that have written to the table and for transactions holding a
+  snapshot older than its second scan: a REPEATABLE READ or SERIALIZABLE
+  transaction, or one long-running statement. Either kind can hold the build
+  for as long as that session stays open. An idle READ COMMITTED transaction
+  that never touched the table did not block it in testing. Precede the build
+  with `SET lock_timeout = '5s'` (or the team's value) and add a precondition
+  that lists sessions with an old `backend_xmin` or `xact_start` in
+  `pg_stat_activity`, not only those whose `state` is idle in transaction. If
+  it is cancelled or fails, it leaves an index marked INVALID
   that is never used for reads but is still updated on every write. The
   rollback line says to drop that leftover with `DROP INDEX CONCURRENTLY` and
   run the build again.

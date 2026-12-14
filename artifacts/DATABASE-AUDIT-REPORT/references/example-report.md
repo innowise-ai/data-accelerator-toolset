@@ -3,7 +3,8 @@
 A shortened report for a made-up PostgreSQL audit `demo-pg-20261214T073550Z`
 of a demo shop database. Every name is invented. It shows the shape, not a
 complete set of findings: a real report has a row for every finding the
-thresholds produce.
+thresholds produce, and a fix file for each row whose fix column names one.
+Only the file for F3 is shown.
 
 ## `reports/summary.md`
 
@@ -24,24 +25,18 @@ PostgreSQL 16.16 · audit demo-pg-20261214T073550Z · collected 2026-12-14T07:35
 
 | id | severity | finding | evidence | impact | fix |
 |---|---|---|---|---|---|
-| F1 | high | Extra login superuser `app_admin` | pg-security-roles: app_admin rolsuper=true, rolcanlogin=true | Anyone with its password bypasses every permission check | text, see below |
+| F1 | high | Extra login superuser `app_admin` | pg-security-roles: app_admin rolsuper=true, rolcanlogin=true | Anyone with its password bypasses every permission check | fixes/01-revoke-superuser-app-admin.sql |
 | F2 | medium | `order_events` is 46.7 % dead rows and was never vacuumed | pg-dead-tuples: n_dead_tup 70000, n_live_tup 80000, dead_pct 46.7, last_vacuum null, last_autovacuum null | Table and scans grow; probably autovacuum is disabled for this table (inference) | fixes/02-vacuum-order-events.sql |
-| F3 | medium | Duplicate index on `customers(email)` | pg-duplicate-indexes: customers_email_idx, customers_email_idx2, 2818048 bytes together; pg-unused-indexes: customers_email_idx idx_scan 0 | Every write to customers maintains two identical indexes | fixes/01-drop-duplicate-customers-email-index.sql |
-| F4 | medium | `orders` is read by sequential scans only | pg-missing-indexes: seq_scan 61, idx_scan 0, avg_rows_per_seq_scan 196721, n_live_tup 200000 | Each scan reads the whole table; which column needs an index is not in the data | fixes/03-index-orders-candidate.sql |
-| F5 | medium | `orders` has no primary key | pg-tables-without-pk: orders est_rows 200000 | No row identity for logical replication or tools | fixes/04-orders-primary-key.sql |
+| F3 | medium | Duplicate index on `customers(email)` | pg-duplicate-indexes: customers_email_idx, customers_email_idx2, 2818048 bytes together; pg-unused-indexes: customers_email_idx idx_scan 0 | Every write to customers maintains two identical indexes | fixes/03-drop-duplicate-customers-email-index.sql |
+| F4 | medium | `orders` is read by sequential scans only | pg-missing-indexes: seq_scan 61, idx_scan 0, avg_rows_per_seq_scan 196721, n_live_tup 200000 | Each scan reads the whole table; which column needs an index is not in the data | fixes/04-index-orders-candidate.sql |
+| F5 | medium | `orders` has no primary key | pg-tables-without-pk: orders est_rows 200000 | No row identity for logical replication or tools | fixes/05-orders-primary-key.sql |
 | F6 | info | `orders_created_at_idx` shows no scans | pg-unused-indexes: idx_scan 0, index_bytes 8093696, stats_reset null | Counter age unknown, so not graded | none |
-
-F1, as text: revoke superuser from `app_admin` once its owner confirms what it
-needs (`ALTER ROLE app_admin NOSUPERUSER;`, run as a superuser). Rollback:
-`ALTER ROLE app_admin SUPERUSER;`. Whether a password is set is not visible to
-this audit account.
 
 ## What is fine
 
 - Replication: standalone, no slots (pg-replication).
 - Connections at 2.0 % of max_connections (pg-connections).
 - Wraparound: highest xid_age 41 (pg-wraparound-age).
-- Cache hit ratio 99.97 % for the application database (pg-cache-hit-ratio).
 - No session idle in transaction past 5 minutes; the longest is 116 s (pg-long-sessions).
 
 ## Changes since previous audit
@@ -54,12 +49,14 @@ Skipped: no earlier audit of profile `demo-pg`.
   column.
 - Login roles without a password: pg-security-roles.superuser was skipped.
 - Counter age: stats_reset is null in pg-unused-indexes and pg-cache-hit-ratio,
-  so F6 stays at info and the hit ratio may cover only a short period.
+  so F6 stays at info and the cache hit ratio (99.97 % for the application
+  database) is not graded: it may cover only a short period.
+- Whether app_admin (F1) has a password: not visible to this audit account.
 - Whether autovacuum is disabled on order_events: the per-table setting is not
   in the data (inference from last_autovacuum being null).
 ```
 
-## `reports/fixes/01-drop-duplicate-customers-email-index.sql`
+## `reports/fixes/03-drop-duplicate-customers-email-index.sql`
 
 ```sql
 -- finding:       F3 Duplicate index on customers(email)

@@ -95,7 +95,7 @@ data". These sets were checked on PostgreSQL 13, 16 and 17 and on MySQL 5.7,
 | `pg-unused-indexes` | `schemaname`, `table_name`, `index_name`, `idx_scan`, `index_bytes`, `stats_reset` | non-unique indexes with `idx_scan = 0` |
 | `pg-duplicate-indexes` | `table_name`, `indexes[]`, `total_bytes` | same columns, operator classes, expressions and predicate |
 | `pg-missing-indexes` | `schemaname`, `table_name`, `seq_scan`, `seq_tup_read`, `idx_scan`, `n_live_tup`, `avg_rows_per_seq_scan` | tables over 10,000 rows |
-| `pg-tables-without-pk` | `schemaname`, `table_name`, `est_rows` | `est_rows` is -1 when the table was never analysed |
+| `pg-tables-without-pk` | `schemaname`, `table_name`, `est_rows` | for a table never vacuumed or analysed, `est_rows` is -1 on 14 and later and 0 on 13 and older |
 | `pg-dead-tuples` | `schemaname`, `table_name`, `n_live_tup`, `n_dead_tup`, `dead_pct`, `last_vacuum`, `last_autovacuum`, `total_bytes` | |
 | `pg-connections` | `max_connections`, `superuser_reserved`, `client_connections`, `idle_in_transaction`, `used_pct` | one row; needs `pg_monitor` to see other users' sessions |
 | `pg-long-sessions` | `pid`, `usename`, `state`, `xact_age_s`, `query_age_s`, `query` | transactions or queries older than 60 s |
