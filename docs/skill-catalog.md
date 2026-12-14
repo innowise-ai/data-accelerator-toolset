@@ -5,10 +5,10 @@ Human-readable index of every artifact in this catalog, generated from
 Regenerate this file whenever artifacts are added, removed or re-described in
 the index — it is a rendering of `index.json`, not a second source of truth.
 
-85 artifacts today: 40 data-engineering specific (dbt, Snowflake, Spark, Databricks, Airflow, connectors that feed pipelines,
+86 artifacts today: 40 data-engineering specific (dbt, Snowflake, Spark, Databricks, Airflow, connectors that feed pipelines,
 PostgreSQL extraction, idempotent writes, backfills, schema changes, Python pipeline code, sensitive data handling, stack-agnostic pipeline quality, lakehouse
 layering, job orchestration, streaming queries and metric definitions), 8 for Power BI, 8 for Tableau,
-5 for containers, local environments and Kubernetes, 2 for infrastructure as code, and 22
+5 for containers, local environments and Kubernetes, 2 for infrastructure as code, 1 for database administration, and 22
 general skills, three of them for Go modules and the rest for any stack. All are `on-demand` except
 `DOCKER-DATA-LOSS-CONFIRMATION`, which is `always`: it installs into every
 project that uses Docker, because losing a data volume is not something a team
@@ -117,6 +117,12 @@ The metric definition both platforms implement is a separate, stack-agnostic art
 |---|---|---|---|
 | **Review a Terraform plan in plain language before apply** (`TERRAFORM-PLAN-REVIEW`) | terraform | code-review, security, infrastructure | Reads a Terraform plan before it is applied and restates each change in plain language, so a reviewer without deep Terraform knowledge can approve or stop it. |
 | **Replicate Terragrunt units across tenants without drift** (`TERRAGRUNT-UNIT-REPLICATION`) | terragrunt | infrastructure, refactoring | Adds or moves Terragrunt units in bulk and verifies every tenant and environment got the intended copy. |
+
+## Database administration (1)
+
+| Skill | Applies to | Topic(s) | What it does |
+|---|---|---|---|
+| **Write a database audit report from collected metrics** (`DATABASE-AUDIT-REPORT`) | any | database-administration, performance | Turns one PostgreSQL or MySQL audit folder into a report graded by per-metric thresholds and reviewable fix scripts, working from the files only and never connecting to the database. |
 
 ## General skills (22)
 
