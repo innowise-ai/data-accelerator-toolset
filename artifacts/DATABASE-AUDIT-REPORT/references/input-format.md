@@ -100,7 +100,7 @@ data". These sets were checked on PostgreSQL 13, 16 and 17 and on MySQL 5.7,
 | `pg-connections` | `max_connections`, `superuser_reserved`, `client_connections`, `idle_in_transaction`, `used_pct` | one row; needs `pg_monitor` to see other users' sessions |
 | `pg-long-sessions` | `pid`, `usename`, `state`, `xact_age_s`, `query_age_s`, `query` | transactions or queries older than 60 s |
 | `pg-cache-hit-ratio` | `datname`, `blks_hit`, `blks_read`, `hit_pct`, `stats_reset` | per database |
-| `pg-wraparound-age` | `datname`, `xid_age`, `mxid_age`, `freeze_max_age` | per database |
+| `pg-wraparound-age` | `datname`, `xid_age`, `mxid_age`, `freeze_max_age`, `mxid_freeze_max_age` | per database; `freeze_max_age` is `autovacuum_freeze_max_age`, `mxid_freeze_max_age` is `autovacuum_multixact_freeze_max_age` |
 | `pg-security-roles` | `rolname`, `rolsuper`, `rolcreaterole`, `rolreplication`, `rolbypassrls`, `rolcanlogin`, `rolvaliduntil` | login roles from `pg_roles`; cannot show whether a password is set |
 | `pg-security-roles.superuser` | `rolname`, `no_password`, `password_type` | optional; reads `pg_authid`, so it needs a superuser audit account and is usually `skipped`. Never carries the hash |
 | `pg-key-settings` | `name`, `setting`, `unit`, `boot_val`, `source`, `pending_restart` | one row per named setting |

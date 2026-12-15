@@ -61,7 +61,8 @@ If no folder matches, say which profiles exist instead of picking a close one.
 [thresholds-postgresql.md](references/thresholds-postgresql.md) for
 `postgresql`, [thresholds-mysql.md](references/thresholds-mysql.md) for
 `mysql`. Read the one that matches and grade every finding by it, so two runs
-over the same data give the same severities. The thresholds marked as defaults
+over the same data give the same severities. Its last section, `## Fix-script
+forms`, is the DDL the fix scripts use. The thresholds marked as defaults
 in those files are the catalog's starting values; a team that has agreed other
 values says so, and theirs win. Name in the report which values you used when
 they are not the file's.
@@ -136,8 +137,10 @@ both and every query that used either loses its index. So when an
 unused-index row names one of the indexes in a duplicate group, merge the two
 into one finding: keep the copy that is used (or, when neither is, the one that
 backs a constraint or has the plainer name) and propose dropping only the
-other. Cite both metric ids in the evidence. An unused index on the same table
-that is not part of the duplicate group stays its own finding. The same applies to a missing-index finding and the top-queries row
+other; an index that backs a PRIMARY KEY or UNIQUE constraint cannot be
+dropped as an index at all. Cite both metric ids in the evidence. An unused
+index on the same table that is not part of the duplicate group stays its own
+finding. The same applies to a missing-index finding and the top-queries row
 that shows its cost: one finding, two citations.
 
 ## The summary
@@ -224,66 +227,12 @@ the statement often takes a lock that stops every write for the whole run, and
 on a large table that is an outage. Each engine has a form that avoids most of
 it, and each of those forms has its own way of still blocking or failing. The
 script uses the non-blocking form where the server version has it, and its
-`risk` and `preconditions` lines say what can still go wrong. The thresholds
-files list the version where each form arrived.
+`risk` and `preconditions` lines say what can still go wrong.
 
-**PostgreSQL.**
-
-- Build an index with `CREATE INDEX CONCURRENTLY`. It cannot run inside a
-  transaction block, so the file must not wrap it in `BEGIN`, and neither may
-  the tool that runs it. It waits, at fixed points of the build, for
-  transactions that have written to the table and for transactions holding a
-  snapshot older than its second scan: a REPEATABLE READ or SERIALIZABLE
-  transaction, or one long-running statement. Either kind can hold the build
-  for as long as that session stays open. An idle READ COMMITTED transaction
-  that never touched the table did not block it in testing. Precede the build
-  with `SET lock_timeout = '5s'` (or the team's value) and add a precondition
-  that lists sessions with an old `backend_xmin` or `xact_start` in
-  `pg_stat_activity`, not only those whose `state` is idle in transaction. If
-  it is cancelled or fails, it leaves an index marked INVALID
-  that is never used for reads but is still updated on every write. The
-  rollback line says to drop that leftover with `DROP INDEX CONCURRENTLY` and
-  run the build again.
-- Drop an index with `DROP INDEX CONCURRENTLY`, and rebuild one with
-  `REINDEX INDEX CONCURRENTLY` (PostgreSQL 12 and later).
-- Add a primary key in two steps: `CREATE UNIQUE INDEX CONCURRENTLY` on the
-  key columns, then `ALTER TABLE ... ADD CONSTRAINT ... PRIMARY KEY USING INDEX`.
-  The second step takes an ACCESS EXCLUSIVE lock, and if a key column is
-  nullable it also sets it NOT NULL, which scans the whole table under that
-  lock. Note that in `risk`; on a large table it is the long part.
-- Add a check or foreign key as `NOT VALID`, then `VALIDATE CONSTRAINT` in a
-  separate statement. Validation takes only a SHARE UPDATE EXCLUSIVE lock, so
-  writes continue.
-- `ADD COLUMN` with a constant default changes only the catalog. With a
-  volatile default such as `random()` or `clock_timestamp()` it rewrites the
-  table and its indexes under ACCESS EXCLUSIVE, and writes wait for the whole
-  rewrite. Add the column without a default, set the default, and backfill in
-  batches instead.
-
-**MySQL (InnoDB).**
-
-- Add or drop a secondary index with `ALGORITHM=INPLACE, LOCK=NONE`. Writes
-  continue during the build, but the statement still takes an exclusive
-  metadata lock briefly, at least at commit, and it has to wait for every open
-  transaction that touched the table to get it. While it waits, every new
-  write to the table queues behind it. Precede the statement with
-  `SET SESSION lock_wait_timeout = 5` (or the team's value) so it gives up
-  instead of stalling the application, and add a precondition that checks
-  `information_schema.INNODB_TRX` for long transactions.
-- Writing the `ALGORITHM` and `LOCK` clauses is also a guard: if the operation
-  cannot be done that way, MySQL refuses it up front with error 1845 or 1846
-  rather than silently falling back to a copy that locks the table. Leave them
-  in so a wrong assumption fails before it blocks anything.
-- `ALGORITHM=INSTANT` adds a column without rebuilding the table, from 8.0.12
-  as the last column only and from 8.0.29 at any position. MySQL 5.7 has no
-  `INSTANT` and rejects it; use `INPLACE` there.
-- `ADD PRIMARY KEY` with `ALGORITHM=INPLACE, LOCK=NONE` is allowed but rebuilds
-  the table, so it is by far the longest of these. A nullable key column
-  becomes NOT NULL; with NULLs present the statement fails, so the
-  preconditions count them first. The MySQL manual also lists conditions under
-  which `INPLACE` is refused when a column has to become NOT NULL; the explicit
-  clauses turn that into an up-front error.
-
+The forms for each engine are in the `## Fix-script forms` section of its
+thresholds file, with the version where each form arrived; a new engine adds
+its own. For an engine with no thresholds file, use the plain statement, say in
+`risk` that no non-blocking form was checked, and mark that as an inference.
 ## Neighbours
 
 - The collector itself, which connects and runs the read-only statements, is

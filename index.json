@@ -227,7 +227,7 @@
       "scope": "project",
       "requires": {
         "tools": [
-          "An audit folder (run.json and raw-metrics/*.json in the format the skill describes) produced by a collector; the skill itself never connects to the database"
+          "An audit folder (run.json and raw-metrics/*.json) produced by a collector"
         ]
       },
       "presentation": {
