@@ -626,12 +626,14 @@ Run them when you change an artifact's script, and add a test for every bug you 
 
 Reads every text file of every artifact and reports three kinds of line: a
 secret (a private key, a cloud or GitHub or Slack token, a password written into
-a connection string), anything that touches agent settings (hooks, a settings
-file, a switch that turns permission prompts off), and a destructive command
-(`curl ... | sh`, `rm -rf`, `chmod 777`, `DROP`, `TRUNCATE`, `DELETE` or `UPDATE`
-with no `WHERE`, `GRANT ... TO PUBLIC`). Secrets and agent settings are looked
-for everywhere. Commands are looked for only in code: fenced blocks and inline
-code spans in Markdown, every line in a script. A sentence that says "never run
+a connection string or a config such as a dbt `profiles.yml`), anything that
+touches agent settings (hooks, a settings file, a switch that turns permission
+prompts off), and a destructive command (`curl ... | sh`, `rm -rf`, `chmod 777`,
+`DROP`, `TRUNCATE`, `DELETE` or `UPDATE` with no `WHERE`, `GRANT ... TO PUBLIC`).
+A `DELETE` or `UPDATE` is followed across lines to its `SET` and `WHERE`.
+Secrets and agent settings are looked for everywhere. Commands are looked for
+only in code: fenced blocks at any indent, including those under a list item,
+and inline code spans in Markdown, and every line in a script. A sentence that says "never run
 `DROP TABLE` here" in prose is not a finding; the same words in a code span are.
 
 Each finding prints as `WARNING: <path>:<line> [<rule>] <message>`, and CI

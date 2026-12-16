@@ -50,9 +50,16 @@ $ErrorActionPreference = 'Stop'
 $StatementLineLimit = 15
 
 # A password that is plainly a placeholder: '<password>', '${DB_PASSWORD}',
-# '${PASSWORD:-dev-default}', '{{ env_var(...) }}', '***', 'password' itself. Matched against the value
-# alone, so 'hunter2' is still reported.
-$PlaceholderPattern = '^(?:<[^>]*>|\$[A-Za-z_][A-Za-z0-9_]*|\$\{[^}]*\}|\{\{.*\}\}|\{[^}]*\}|%[A-Za-z_]+%|\*+|x+|\.{3}|password|passwd|pass|pwd|secret|changeme|your[_-]?password)$'
+# '${PASSWORD:-dev-default}', '{{ env_var(...) }}', '***', 'password' itself,
+# or a value that is not a value at all, such as 'None' or a dotted reference
+# like 'args.password'. Matched against the value alone, so 'hunter2' is still
+# reported.
+$PlaceholderPattern = '(?i)^(?:<[^>]*>|\$[A-Za-z_][A-Za-z0-9_]*|\$\{[^}]*\}|\{\{.*\}\}|\{[^}]*\}|%[A-Za-z_]+%|\*+|x+|\.{3}|password|passwd|pass|pwd|secret|changeme|your[_-]?password|none|null|nil|true|false|empty|required|optional|string|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)$'
+
+# The name of a key that holds a password, alone or at the end of a longer
+# name: 'password', 'db_password', 'PGPASSWORD', 'DB_PWD'. Not the variable
+# inside '${POSTGRES_PASSWORD:?message}', which is a reference to one.
+$PasswordKey = '(?<![\${])\b[A-Za-z0-9_]*(?:password|passwd|pwd)'
 
 # Scope 'all': every line. Scope 'code': code lines and spans only.
 # A rule with Statement set matches the statement's opening and is reported
@@ -77,7 +84,12 @@ $Rules = @(
        Pattern = '\bxox[abposr]-[A-Za-z0-9-]{10,}'
        Message = 'A Slack token.' }
     @{ Id = 'secret-connection-password'; Category = 'secret'; Scope = 'all'
-       Pattern = '(?i)\b[a-z][a-z0-9+.-]*://[^\s:/@''"<>]+:(?<value>[^\s@/''"]+)@|\b(?:password|passwd|pwd)\s*[=:]\s*(?<quote>["''])(?<value>[^\s"'']{4,})\k<quote>|\b(?:password|pwd)=(?<value>[^\s;"''&]{4,});'
+       # A URL with credentials; a quoted value; an unquoted value, as in a
+       # dbt profiles.yml or the last key of a connection string, which ends
+       # at whitespace, a separator, a quote or the end of the line.
+       Pattern = '(?i)\b[a-z][a-z0-9+.-]*://[^\s:/@''"<>]+:(?<value>[^\s@/''"]+)@|' +
+                 $PasswordKey + '\s*[=:]\s*(?<quote>["''])(?<value>[^\s"'']{4,})\k<quote>|' +
+                 $PasswordKey + '\s*[=:]\s*(?<value>[^\s"''`;,&(){}\[\]<>]{4,})(?=$|[\s"''`;,&])'
        Placeholder = 'value'
        Message = 'A password written into a connection string or config. Read it from the environment or a secret store instead.' }
 
@@ -115,8 +127,12 @@ $Rules = @(
     @{ Id = 'sql-delete-no-where'; Category = 'destructive-sql'; Scope = 'code'; Statement = $true
        Pattern = '(?i)\bDELETE\s+FROM\s+[A-Za-z_"`\[{]'
        Message = 'A DELETE with no WHERE removes every row.' }
+    # The opening may end the line, with SET on the next one: Confirm is then
+    # matched against the whole statement, so a comment that says 'update the
+    # table' is not taken for one.
     @{ Id = 'sql-update-no-where'; Category = 'destructive-sql'; Scope = 'code'; Statement = $true
-       Pattern = '(?i)\bUPDATE\s+[A-Za-z_"`\[{][^\s]*\s+SET\b'
+       Pattern = '(?i)\bUPDATE\s+(?:\{\{.*?\}\}|[A-Za-z_"`\[]\S*)(?:\s+(?:AS\s+)?[A-Za-z_]\w*)?\s*(?:\bSET\b|$)'
+       Confirm = '(?is)^UPDATE\s+(?:\{\{.*?\}\}|[A-Za-z_"`\[]\S*)(?:\s+(?:AS\s+)?(?!SET\b)[A-Za-z_]\w*)?\s+SET\b'
        Message = 'An UPDATE with no WHERE rewrites every row.' }
     @{ Id = 'sql-grant-public'; Category = 'destructive-sql'; Scope = 'code'
        Pattern = '(?i)\bGRANT\b[^\n;]*\bTO\s+(?:ROLE\s+)?PUBLIC\b'
@@ -154,7 +170,9 @@ function Get-LintFileLine {
             continue
         }
 
-        if ($line -match '^\s{0,3}(?<fence>`{3,}|~{3,})') {
+        # At any indent: a fence inside a list item sits four or more spaces
+        # in, and what it holds is still code an agent copies.
+        if ($line -match '^\s*(?<fence>`{3,}|~{3,})') {
             if (-not $inFence) {
                 $inFence = $true
                 $fence = $Matches.fence
@@ -182,10 +200,11 @@ function Get-LintFileLine {
     }
 }
 
-function Test-LintStatementHasWhere {
+function Get-LintStatement {
     <#
-        Whether the statement that starts in $Text continues to a WHERE before
-        it ends: at ';', at the end of its block, or after the line limit.
+        The statement that starts in $Text, joined across the lines that follow
+        it until it ends: at ';', at the end of its block, or after the line
+        limit.
     #>
     param(
         [Parameter(Mandatory)]
@@ -214,8 +233,7 @@ function Test-LintStatementHasWhere {
         $taken++
     }
 
-    $statement = ($statement -split ';')[0]
-    return $statement -match '(?i)\bWHERE\b'
+    return ($statement -split ';')[0]
 }
 
 function Get-LintFinding {
@@ -256,7 +274,9 @@ function Get-LintFinding {
                     if ($rule.ContainsKey('Statement')) {
                         $block = @($line.Block)[$t]
                         $from = $target.Substring($match.Index)
-                        if (Test-LintStatementHasWhere -FileLines $fileLines -LineIndex $i -Block $block -Text $from) { continue }
+                        $statement = Get-LintStatement -FileLines $fileLines -LineIndex $i -Block $block -Text $from
+                        if ($rule.ContainsKey('Confirm') -and $statement -notmatch $rule.Confirm) { continue }
+                        if ($statement -match '(?i)\bWHERE\b') { continue }
                     }
                     $hit = $true
                     break

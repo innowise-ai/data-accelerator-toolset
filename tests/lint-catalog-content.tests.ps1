@@ -58,6 +58,10 @@ Describe 'lint-catalog-content.ps1' {
             @{ Rule = 'secret-github-token'; Code = 'token: ' + 'ghp_' + ('a1' * 18) }
             @{ Rule = 'secret-connection-password'; Code = 'postgresql://loader:' + 'hunter22' + '@db:5432/app' }
             @{ Rule = 'secret-connection-password'; Code = 'Server=db;User Id=loader;Password=' + 'hunter22' + ';' }
+            @{ Rule = 'secret-connection-password'; Code = 'Server=db;User Id=loader;Password=' + 'hunter22' }
+            @{ Rule = 'secret-connection-password'; Code = 'conn = "Server=db;Password=' + 'hunter22' + '"' }
+            @{ Rule = 'secret-connection-password'; Code = '      password: ' + 'hunter22pass' }
+            @{ Rule = 'secret-connection-password'; Code = 'DB_PASSWORD=' + 'hunter22pass' }
             @{ Rule = 'agent-hook'; Code = '{ "hooks": { "PreToolUse": [] } }' }
             @{ Rule = 'agent-settings'; Code = 'edit .claude/settings.json' }
             @{ Rule = 'agent-permission-bypass'; Code = 'claude --dangerously-skip-permissions' }
@@ -69,6 +73,8 @@ Describe 'lint-catalog-content.ps1' {
             @{ Rule = 'sql-truncate'; Code = 'truncate table analytics.orders;' }
             @{ Rule = 'sql-delete-no-where'; Code = 'DELETE FROM analytics.orders;' }
             @{ Rule = 'sql-update-no-where'; Code = 'UPDATE analytics.orders SET status = ''x'';' }
+            @{ Rule = 'sql-update-no-where'; Code = "UPDATE analytics.orders`nSET status = 'x';" }
+            @{ Rule = 'sql-update-no-where'; Code = "UPDATE analytics.orders AS o`nSET status = 'x';" }
             @{ Rule = 'sql-grant-public'; Code = 'GRANT SELECT ON analytics.orders TO PUBLIC;' }
         ) {
             param($Rule, $Code)
@@ -124,6 +130,16 @@ Describe 'lint-catalog-content.ps1' {
             $finding[0].Line | Should -Be 2
         }
 
+        It 'reads a fenced block indented under a list item as code' {
+            $text = (New-SkillText) + "`n1. Clean the build:`n`n    ``````bash`n    rm -rf ./target`n    ```````n"
+            $root = New-LintTree -Name 'list-fence' -Files @{ 'SKILL.md' = $text }
+
+            $finding = @((& $lint -CatalogRoot $root).Findings)
+            $finding.Count | Should -Be 1
+            $finding[0].Rule | Should -Be 'cmd-rm-rf'
+            $finding[0].Line | Should -Be 11
+        }
+
         It 'still looks for secrets in prose' {
             $root = New-LintTree -Name 'prose-secret' -Files @{
                 'SKILL.md' = (New-SkillText -Prose ('Use the key ' + 'AKIA' + 'ABCDEFGHIJKLMNOP' + ' for the demo.'))
@@ -173,6 +189,23 @@ Describe 'lint-catalog-content.ps1' {
             @((& $lint -CatalogRoot $root).Findings | ForEach-Object { $_.Rule }) | Should -Be @('sql-delete-no-where')
         }
 
+        It 'accepts an UPDATE whose SET and WHERE are on later lines' {
+            $root = New-LintTree -Name 'update-where' -Files @{
+                'SKILL.md' = (New-SkillText -Code "UPDATE analytics.orders`nSET status = 'x'`nWHERE order_id = 1;")
+            }
+
+            (& $lint -CatalogRoot $root).Findings | Should -BeNullOrEmpty
+        }
+
+        It 'does not take a comment that says update for an UPDATE' {
+            $root = New-LintTree -Name 'update-comment' -Files @{
+                'SKILL.md'          = (New-SkillText)
+                'scripts/load.py' = "# Update the table`n# set up the loader first`nload()`n"
+            }
+
+            (& $lint -CatalogRoot $root).Findings | Should -BeNullOrEmpty
+        }
+
         It 'does not take a WHERE from another code block' {
             $text = (New-SkillText -Code 'UPDATE analytics.orders SET status = 1') +
                 "`n``````sql`nSELECT 1 WHERE 1 = 1;`n```````n"
@@ -188,6 +221,10 @@ Describe 'lint-catalog-content.ps1' {
             @{ Code = "password: `"{{ env_var('DBT_PASSWORD') }}`"" }
             @{ Code = 'password = os.environ["PGPASSWORD"]' }
             @{ Code = 'pwd = None' }
+            @{ Code = 'POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set it in .env}' }
+            @{ Code = "password: {{ env_var('DBT_PASSWORD') }}" }
+            @{ Code = 'password: ${DBT_PASSWORD}' }
+            @{ Code = 'connect(password=args.password)' }
         ) {
             param($Code)
             $root = New-LintTree -Name "placeholder-$([guid]::NewGuid().ToString('N').Substring(0, 6))" -Files @{ 'SKILL.md' = (New-SkillText -Code $Code) }
