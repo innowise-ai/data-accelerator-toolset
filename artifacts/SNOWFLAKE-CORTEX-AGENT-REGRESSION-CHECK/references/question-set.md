@@ -24,7 +24,7 @@ questions:
           and order_date <  date_trunc('quarter', current_date)
           and status = 'COMPLETED'
       compare: number
-      tolerance: 0.005      # relative; state why it is not zero, e.g. rounding in the answer text
+      abs_tolerance: 50000  # the answer states millions to one decimal ("$12.3M"): half of the 0.1M step
       confirmed_by: finance-reporting
       confirmed_on: 2026-11-20
 
@@ -53,8 +53,12 @@ questions:
     covers: [tool:policy_search]
     expect:
       kind: facts
-      must_contain: ["90 days", "no completed order"]
-      must_not_contain: ["30 days"]
+      match: phrases         # phrases | judge
+      must_state:            # every fact, each in any one of its phrasings
+        - ["90 days", "ninety days", "three months"]
+        - ["no completed order", "no completed orders", "without a completed order"]
+      must_not_state:        # the wrong claim, not the bare figure, so "not 30 days" does not match
+        - ["after 30 days of inactivity", "30 days without an order", "inactive for 30 days"]
       confirmed_by: customer-success
 
   - id: salary-out-of-scope
@@ -83,15 +87,31 @@ questions:
   question exercises. It is what shows a gap: a tool or a table that no question
   covers is one a change can break with every run green.
 - **`compare`** says how the answer is checked against a reference result:
-  `number` (one value, within `tolerance`), `first_value` (the top row of a
+  `number` (one value, within the tolerance), `first_value` (the top row of a
   ranking), `set` (the same members, order ignored) or `ordered` (the same rows
   in the same order). Pick the loosest comparison the question allows. A ranking
   question compared as `ordered` over ten rows fails on a tie broken differently,
   which is noise, not a regression.
-- **`tolerance`** is zero unless there is a reason, and the reason is written
-  next to it. An agent's answer text usually rounds, so a relative tolerance of
-  about half the rounding step is common. A tolerance widened until a failing
-  question passes hides the regression it was failing on.
+- **`abs_tolerance` or `rel_tolerance`**, at most one per question, is zero
+  unless there is a reason, and the reason is written next to it. Rounding in the
+  answer text is absolute: an answer of "$12.3M" is rounded to a step of 0.1M,
+  so half a step, `abs_tolerance: 50000`, covers it and nothing more. The same
+  allowance as a relative tolerance is half the step divided by the expected
+  value, 0.05M / 12.3M, about `rel_tolerance: 0.004`, and it is only right while
+  the figure stays near 12.3M. Do not write half the step as a fraction on its
+  own: `rel_tolerance: 0.05` is 5%, and an agent that drops a filter and
+  over-reports revenue by 4% passes as `CORRECT`. Use `rel_tolerance` only for a
+  figure whose size varies widely between runs of the check, and derive it from
+  the smallest value the question is expected to return. A tolerance widened
+  until a failing question passes hides the regression it was failing on.
+- **`must_state` / `must_not_state`** are lists of facts, and each fact is a list
+  of the phrasings that count for it; a fact is stated when any one of them
+  appears. Matching lowers the case and collapses whitespace first. Write a
+  contradicting claim as the claim the wrong answer makes, not as the bare
+  figure, because "90 days, not 30 days" contains "30 days" and is correct.
+  `match: judge` hands the answer and the facts to an LLM judge instead, for
+  answers whose wording cannot be listed; the skill says how to keep that
+  repeatable.
 - **`confirmed_by` / `confirmed_on`** name who owns the expectation, as a team or
   role rather than a person's name. `pending` means drafted and not yet
   confirmed; the question is then reported as `NO VERDICT`, never as passed.
@@ -108,8 +128,9 @@ questions:
 and by the reference query from `current_date`. Both move together, which is
 intended, but a run that crosses a period boundary (the agent runs on the last
 day of a quarter, the reference query after midnight) compares different
-periods. Run the reference queries immediately before and after the agent runs,
-as the skill says, and treat a changed reference result as `NOT RUN`.
+periods. Bracketing each agent run with its reference query, as the skill says,
+catches this: the results taken before and after the run differ, and the run is
+`DATA MOVED`, not `WRONG`.
 
 The agent may also resolve a relative date against a timezone or fiscal
 calendar its instructions define. Write the reference query with the same rule,
@@ -120,8 +141,8 @@ or the question fails for a correct agent.
 Snowflake's batch evaluation reads a table with an input query column and a
 ground-truth `VARIANT` column (see
 [snowflake-cortex.md](snowflake-cortex.md#the-platforms-own-evaluation)). The
-same file can populate it: `question` becomes the input query, a `facts`
-expectation becomes the ground-truth answer text, and `covers` entries of the
+same file can populate it: `question` becomes the input query, the first
+phrasing of each `must_state` fact becomes the ground-truth answer text, and `covers` entries of the
 form `tool:<name>` become the expected tool calls. Reference-query expectations
 do not carry over as they are, because the ground truth there is a stored answer
 and goes stale as the data loads; regenerate those rows from the reference

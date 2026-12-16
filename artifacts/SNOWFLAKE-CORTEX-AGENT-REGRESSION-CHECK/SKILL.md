@@ -30,7 +30,8 @@ holds however the agent is deployed.
 Asking the agent a question is not a pure read. Each question runs the agent's
 tools under the calling role, so it runs warehouse queries and consumes credits,
 and a question set run three times against two versions is six times its size in
-agent calls. Say how many calls a run will make before starting it.
+agent calls, plus two reference queries for each run of a question that has one.
+Say how many calls a run will make before starting it.
 
 Everything else is reading: the question set and the agent definition from the
 repository, version specifications and the semantic view definition from
@@ -86,17 +87,35 @@ without a person reading the answer and deciding it looks right.
 
 | Kind | Use when | Checked by |
 |---|---|---|
-| Reference query | The answer is a number, a list or a ranking | Running the query at check time and comparing its result with the answer, within a stated tolerance |
-| Required facts | The answer is prose that must state something | Each named fact appears in the answer; any listed contradicting fact does not |
+| Reference query | The answer is a number, a list or a ranking | Running the query next to each agent run and comparing its result with the answer, within a stated tolerance |
+| Required facts | The answer is prose that must state something | Each fact is stated in one of its accepted phrasings, or a judge finds it stated; no listed contradicting claim is made |
 | Decline | The agent should not answer | The answer declines or asks for clarification instead of producing a figure |
 | No checkable expectation | Nobody can yet say what correct is | Nothing; the question is reported separately |
 
 **Run the reference query at check time; do not store the number.** The tables
 keep loading, so a number recorded last month is wrong today for a correct
-agent. Store the query and compare against its result in the same window the
-agent runs in. Write it against the base tables, not by copying a verified query
-from the semantic view: the agent may use that same verified query, and then a
-wrong one agrees with itself and every run passes.
+agent. Store the query and run it next to each agent run (see
+[Run the old and the new version](#run-the-old-and-the-new-version)). Write it
+against the base tables, not by copying a verified query from the semantic view:
+the agent may use that same verified query, and then a wrong one agrees with
+itself and every run passes.
+
+**Match facts by what they say, not by one exact string.** The wording of an
+answer varies between runs and between versions, so a fact written as a single
+phrase marks a correct answer wrong whenever the agent words it differently:
+"three months with no completed orders" for "90 days" and "no completed order".
+Give each fact the phrasings that count, and match them after lowering the case
+and collapsing whitespace, with numbers listed both as digits and as words where
+the agent uses both. A contradicting claim needs more care, because a bare
+phrase also matches an answer that mentions it only to rule it out ("90 days,
+not 30 days"): write it as the claim being made ("after 30 days of inactivity"),
+not as the bare figure. Where the phrasings cannot be listed with confidence,
+give the answer and the fact list to an LLM judge, ask per fact whether the
+answer states it, states the contradiction or neither, keep the judge's reason
+for each fact, and use the same pinned judge model for both sides. Before a
+facts question is reported as a regression, check the failing fact against the
+answer: a phrasing the list missed is a fix to the question set, not to the
+agent. The format is in [references/question-set.md](references/question-set.md).
 
 **The developer does not own correctness.** On most teams the people who know
 the business logic are not the people who maintain the agent. The skill may draft
@@ -127,11 +146,13 @@ What "the old version" means depends on what changed.
 - **Something the agent reads changed**: the semantic view, a search service, a
   tool's procedure, the tables. These are shared objects and are not versioned
   with the agent, so the old agent version run today already reads the new
-  object. Run the set before the change is deployed and keep that run as the
-  baseline, then run it again after, on data that has not moved in between. If
-  the change is already deployed and no baseline was kept, there is no "before"
-  to compare with; say so, and report the run as a first baseline rather than as
-  a comparison.
+  object. Run the set before the change is deployed and keep that run, with its
+  answers and reference results, as the baseline; then run it again after. Each
+  run is judged against reference results taken next to it, so data loaded in
+  between does not matter: what is compared is the outcome per question, not
+  the figures. If the change is already deployed and no baseline was kept, there
+  is no "before" to compare with; say so, and report the run as a first
+  baseline rather than as a comparison.
 
 When the orchestration model is set to `auto`, the platform chooses it, so the
 model can change without any change on the project's side. A baseline is valid
@@ -140,15 +161,26 @@ the project's change with the platform's.
 
 **Run each question more than once.** Orchestration is not deterministic: the
 same version, asked the same question twice, can pick a different tool or write
-a different query. Three runs per question per version is a sensible default. A
-question that is right in all runs before and wrong in all runs after has
-regressed. One that is right in two of three runs before and one of three after
-is unstable in both, and the report says that instead of calling it a
-regression; more runs, or a sharper question, settle it.
+a different query. Three runs per question per version is a sensible default.
+[Compare per question](#compare-per-question) says how to read runs that
+disagree.
 
-Run the reference queries in the same window as the agent runs, and once more
-after them. If a reference result changed during the run, the data moved under
-the comparison, and that question is `NOT RUN` for this pass, not wrong.
+**Bracket every agent run with its reference query.** Tables that keep loading
+move during a pass of several minutes, so one reference result taken at the
+start or the end of the pass would mark correct answers wrong. Run the reference
+query immediately before and immediately after each agent run, and judge that
+run against those two results:
+
+- They agree within the question's tolerance (by its comparison, for a list or a
+  ranking):
+  the run is `CORRECT` when its answer matches either of them within the
+  tolerance, and `WRONG` otherwise.
+- They differ by more than the tolerance: the data moved under this run, and its
+  outcome is `DATA MOVED`. The question did run, so it is not `NOT RUN`, and
+  nothing says the answer was wrong.
+
+A question that comes out `DATA MOVED` in most runs needs a reference that holds
+still, such as a period that has closed, not a wider tolerance.
 
 ## Separate platform errors from wrong answers
 
@@ -172,10 +204,10 @@ tool-access warning as a platform error, whatever its text says.
 A **wrong answer** ran cleanly and does not meet its expectation. This is the
 expensive kind: nothing errors, the answer is fluent, and it reaches a client.
 
-Only runs that answered cleanly get a verdict against their expectation. Use the
-outcome terms of [completion-verification](../COMPLETION-VERIFICATION/SKILL.md)
-for the run itself: a question that could not be run is `NOT RUN` with the
-reason, never a pass.
+Only runs that answered cleanly get a verdict against their expectation. A run
+that could not be started (no connection, a missing role, the wrong account) is
+`NOT RUN` with the reason, in the sense of
+[completion-verification](../COMPLETION-VERIFICATION/SKILL.md), and never a pass.
 
 | Run outcome | Meaning |
 |---|---|
@@ -183,6 +215,7 @@ reason, never a pass.
 | `WRONG` | Answered cleanly and did not meet it, including a decline where an answer was expected, and an answer where a decline was |
 | `PLATFORM ERROR` | Did not answer, or answered after a tool failed or was not accessible |
 | `NO VERDICT` | Answered, but the question has no expectation or an unconfirmed one |
+| `DATA MOVED` | Answered cleanly, but the reference results taken before and after the run differ by more than the tolerance |
 | `NOT RUN` | Could not be run, with the reason |
 
 For a reference-query expectation, compare the figure in the answer with the
@@ -192,16 +225,57 @@ whose result was misreported in the answer text, and the fixes for those differ.
 
 ## Compare per question
 
-With every run classified, compare each question's outcomes before and after:
+With every run classified, count each question's outcomes on each side. Runs
+that are `NOT RUN` or `DATA MOVED` carry no verdict and are left out of the
+counts; a side with no other runs left is not compared, and the question is
+reported under "Not compared" with the reason.
 
-| Before → after | Report as |
+Compare platform errors first:
+
+| Platform errors, before → after | Report as |
 |---|---|
-| `CORRECT` → `WRONG` | **Regression** |
-| `CORRECT` or `WRONG` → `PLATFORM ERROR` | **New platform error** |
-| `WRONG` → `CORRECT` | Fixed |
-| Same outcome in every run, both sides | Unchanged (correct, or still wrong) |
-| Runs disagree on either side | Unstable, with the counts |
-| `NO VERDICT` on both sides, answer changed | **Changed, cannot be judged** |
+| None → in any run | **New platform error**, with the counts |
+| In some runs → in some runs | Platform error on both sides, with the counts |
+| In some runs → none | Platform error cleared |
+| None → none | Nothing; go on to the clean runs |
+
+Then compare the clean runs, the ones that answered and got a verdict. A side
+whose runs were all platform errors has no clean runs; a side with some of each
+is compared both ways, so a question can appear under both tables. "Mixed" means
+some runs `CORRECT` and some `WRONG`.
+
+| Clean runs, before → after | Report as |
+|---|---|
+| All `CORRECT` → all `WRONG` | **Regression** |
+| All `CORRECT` → mixed | **Regression, now unstable**, with the counts |
+| All `CORRECT` → all `CORRECT` | Unchanged correct |
+| All `WRONG` → all `CORRECT` | Fixed |
+| All `WRONG` → mixed | Improved, still unstable, with the counts |
+| All `WRONG` → all `WRONG` | Still wrong |
+| Mixed → anything | Unstable before the change, with both counts |
+| `NO VERDICT` → `NO VERDICT`, answer changed | **Changed, cannot be judged** |
+| `NO VERDICT` → `NO VERDICT`, answer the same | No verdict, unchanged |
+| `NO VERDICT` on one side only | Expectation changed between the runs |
+| None → any | First baseline for this question, with the counts |
+| Any → none | Nothing more; the platform-error row reports it |
+
+**A stable answer that turns unstable has regressed.** A question right in three
+runs of three before and one of three after reaches users wrong two times in
+three. It is reported and traced like any other regression. "Unstable before the
+change" is kept for questions whose baseline was already mixed: there, a
+different count after the change may be noise, so say whether the after side has
+fewer correct runs, and settle it with more runs or a sharper question rather
+than a verdict.
+
+**Platform error cleared** usually means the change restored a grant or a
+column. The question had no clean run before, so its after runs are a first
+baseline for it, listed with their counts.
+
+**Expectation changed between the runs** means it was confirmed, added or
+withdrawn after the baseline. When the baseline kept its answers, and its
+reference results for a reference-query expectation, judge the baseline answers
+against the new expectation now and compare as usual. Otherwise report the
+after side as a first baseline for that question.
 
 Unchanged wrong answers stay in the report. A known wrong answer is not a pass
 because it did not get worse.
@@ -213,7 +287,8 @@ to find the change through a client.
 
 ## Trace a regression to what changed
 
-For each regression and new platform error, name the changed element when it can
+For each regression, including one now unstable, and each new platform error,
+name the changed element when it can
 be traced. Diff the two agent specifications (the reference shows how to read a
 committed version's specification), and diff the semantic view definition taken
 before and after for a shared-object change. Then compare the two runs of the
@@ -231,26 +306,30 @@ the fix.
 ```text
 Agent:          <db.schema.agent>
 Change:         <what changed, commit or PR>
-Before:         <version or alias, or baseline run and its date>
+Before:         <version or alias, baseline run and its date, or "none: first baseline">
 After:          <version or alias>
 Role:           <role the agent ran as>
 Runs:           <n per question per version>, <total agent calls>
 
 Platform errors (<count>):
-  <question id>  <before outcome> -> <after outcome>  <error code and message>
+  <question id>  new | both sides | cleared
+    before <k/n platform error>, after <k/n platform error>  <error code and message>
 
-Regressions (<count>):
+Regressions (<count>, of which now unstable <count>):
   <question id>  <question>
     expected:  <expectation, confirmed by whom>
-    before:    <answer>
-    after:     <answer>
+    before:    <k/n correct>  <answer>
+    after:     <k/n correct>  <answer>
     changed:   <instruction | semantic view | tool | model | not traced>
 
-Fixed (<count>), Unchanged correct (<count>), Still wrong (<count>, listed)
-Unstable (<count>):  <question id>  before <k/n correct>, after <k/n correct>
+Fixed (<count>), Improved but unstable (<count>), Unchanged correct (<count>)
+Still wrong (<count>, listed)
+Unstable before the change (<count>): <question id>  before <k/n correct>, after <k/n correct>
 Changed, cannot be judged (<count>): <question id>  <owner needed>  <before / after>
 No verifiable expectation (<count>): <question id>  <owner needed>
-NOT RUN (<count>): <question id>  <reason>
+Expectation changed between the runs (<count>): <question id>  re-judged | first baseline
+First baseline (<count>): <question id>  <k/n correct>  <why there is no before>
+Not compared (<count>): <question id>  NOT RUN | DATA MOVED  <reason>
 
 Not established by this check: <see below>
 ```
@@ -267,12 +346,14 @@ of correctness is how a regression ships.
 ## Acceptance
 
 1. Every question in the set has a recorded outcome for every run on both sides,
-   against a stated expectation, or is listed under no verdict or `NOT RUN` with
-   the reason.
+   against a stated expectation, and lands in exactly one row of each comparison
+   table that applies to it; a question not compared is listed with `NOT RUN` or
+   `DATA MOVED` and the reason.
 2. Platform errors are listed separately from wrong answers, each with its code
    and message.
-3. Every regression names the question, the expected answer, the old and the new
-   answer, and the changed element or "not traced".
+3. Every regression, including a stable answer that became unstable, names the
+   question, the expected answer, the old and the new answer with their correct
+   counts, and the changed element or "not traced".
 4. Questions without a confirmed expectation are listed with the business owner
    they need, and none of them is counted as passed.
 5. The report states what the check could not establish.
@@ -281,6 +362,9 @@ of correctness is how a regression ships.
 
 - Asking whichever questions come to mind after a change instead of a fixed set
 - Storing an expected number instead of the query that produces it
+- Judging an agent run against a reference result taken minutes away from it
+- Writing a required fact as one exact phrase, or a contradicting claim as a bare
+  figure
 - Copying a verified query from the semantic view as the reference for the same
   question
 - Writing expectations the business owner never confirmed and counting them as
@@ -290,4 +374,6 @@ of correctness is how a regression ships.
   and reading the result as a comparison
 - Treating a run with a tool-access warning as a normal answer
 - Calling a question that flips between runs a regression, or a fix, from one run
+- Filing a stable answer that turned unstable under "unstable" instead of
+  "regression"
 - Reading a fully green run as evidence that the business logic is right
