@@ -94,9 +94,18 @@ estimate from `information_schema`.
 
 The fix is an explicit primary key. From 8.0.30,
 `sql_generate_invisible_primary_key = ON` is another option, but it acts only
-on tables created after it is set; an existing table still needs
+on tables created after it is set. An existing table with no suitable columns
+can get an invisible key column:
 `ALTER TABLE ... ADD COLUMN my_row_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT
-INVISIBLE PRIMARY KEY FIRST`, or simply an explicit key.
+INVISIBLE PRIMARY KEY FIRST, ALGORITHM=INPLACE, LOCK=NONE`. Adding an
+auto-increment column rebuilds the table and does not permit concurrent DML,
+so writes are blocked for the whole rebuild, unlike the
+`ADD PRIMARY KEY ... ALGORITHM=INPLACE, LOCK=NONE` form below. The script
+states `LOCK=NONE` so the server rejects the statement up front instead of
+silently taking that lock. The fallback is an explicit primary key on
+existing columns that are unique and NOT NULL, added with
+`ADD PRIMARY KEY (...), ALGORITHM=INPLACE, LOCK=NONE`; without such columns,
+the invisible column needs a window in which writes can stop.
 
 ## my-fragmentation
 
@@ -132,8 +141,8 @@ By `hit_pct` **(default)**:
 - **medium**: 90 or more and under 95.
 - **high**: under 90.
 
-Grade only when `uptime_s` is at least 3600 **(default)**; a cold buffer pool after a restart
-reads from disk by design.
+Grade only when `uptime_s` is at least 3600 **(default)**; a cold buffer
+pool after a restart reads from disk by design.
 
 ## my-long-transactions
 

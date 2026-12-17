@@ -31,7 +31,8 @@ collector reads it.
 
 - **info**: list the top five by `total_exec_ms`, as context for the index
   findings.
-- **medium**: a statement with `mean_exec_ms` over 1000 and `calls` over 100 **(default)**.
+- **medium**: a statement with `mean_exec_ms` over 1000 and `calls` over 100
+  **(default)**.
 - **high**: one statement over half of the total execution time **(default)**.
 
 `failed` with `relation "pg_stat_statements" does not exist` means the
@@ -119,7 +120,8 @@ the application is refused first: with the defaults that is at 97 %.
 
 ## pg-long-sessions
 
-- **medium**: idle in transaction, or an active query, for over 5 minutes **(default)**.
+- **medium**: idle in transaction, or an active query, for over 5 minutes
+  **(default)**.
 - **high**: idle in transaction for over an hour **(default)**.
 
 An open transaction holds back vacuum on every table, and one holding a
@@ -159,8 +161,8 @@ with the 400 million default and say the setting was assumed.
 
 Transaction IDs wrap at about two billion. How close the server lets it get
 depends on the version, so read `server_version` before quoting a distance.
-From the PostgreSQL documentation for each version (on 14 to 18, multixact IDs use the
-same distances):
+From the PostgreSQL documentation for each version (on 14 to 18, multixact
+IDs use the same distances):
 
 | version | warnings start | server stops assigning new XIDs |
 |---|---|---|
