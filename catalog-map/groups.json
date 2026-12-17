@@ -204,6 +204,10 @@
   "Data engineering",
   "Pipelines, SQL and data safety"
  ],
+ "DATABASE-AUDIT-REPORT": [
+  "Database administration",
+  "PostgreSQL and MySQL"
+ ],
  "MIGRATION-DATA-RECONCILIATION": [
   "Data engineering",
   "Pipelines, SQL and data safety"
