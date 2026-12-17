@@ -92,20 +92,22 @@ Without a primary key or a unique NOT NULL index, InnoDB clusters the table on
 a hidden 6-byte row id, which no query and no tool can use. `est_rows` is an
 estimate from `information_schema`.
 
-The fix is an explicit primary key. From 8.0.30,
-`sql_generate_invisible_primary_key = ON` is another option, but it acts only
-on tables created after it is set. An existing table with no suitable columns
-can get an invisible key column:
-`ALTER TABLE ... ADD COLUMN my_row_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT
-INVISIBLE PRIMARY KEY FIRST, ALGORITHM=INPLACE, LOCK=NONE`. Adding an
-auto-increment column rebuilds the table and does not permit concurrent DML,
-so writes are blocked for the whole rebuild, unlike the
-`ADD PRIMARY KEY ... ALGORITHM=INPLACE, LOCK=NONE` form below. The script
-states `LOCK=NONE` so the server rejects the statement up front instead of
-silently taking that lock. The fallback is an explicit primary key on
+The fix is an explicit primary key. The first choice is online: a key on
 existing columns that are unique and NOT NULL, added with
-`ADD PRIMARY KEY (...), ALGORITHM=INPLACE, LOCK=NONE`; without such columns,
-the invisible column needs a window in which writes can stop.
+`ADD PRIMARY KEY (...), ALGORITHM=INPLACE, LOCK=NONE`.
+
+Only when no such columns exist, add an invisible key column:
+`ALTER TABLE ... ADD COLUMN my_row_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT
+INVISIBLE PRIMARY KEY FIRST, ALGORITHM=INPLACE, LOCK=SHARED`. MySQL's Online
+DDL page says that concurrent DML is not permitted when adding an
+auto-increment column and that `LOCK=SHARED` is the minimum, so the table
+rebuilds and writes are blocked for the whole rebuild. `LOCK=NONE` is refused
+for this operation every time. Writing `LOCK=SHARED` puts that cost in the
+statement itself, and the script's preconditions and `risk` name a window in
+which writes stop.
+
+From 8.0.30, `sql_generate_invisible_primary_key = ON` is another option, but
+it acts only on tables created after it is set.
 
 ## my-fragmentation
 
