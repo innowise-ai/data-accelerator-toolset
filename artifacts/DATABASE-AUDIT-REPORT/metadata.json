@@ -1,0 +1,24 @@
+{
+  "id": "DATABASE-AUDIT-REPORT",
+  "version": "0.1.0",
+  "source_path": "artifacts/DATABASE-AUDIT-REPORT",
+  "applies_to": {},
+  "strength": "on-demand",
+  "topics": ["database-administration", "performance"],
+  "scope": "project",
+  "requires": {
+    "tools": [
+      "An audit folder (run.json and raw-metrics/*.json) produced by a collector"
+    ]
+  },
+  "presentation": {
+    "name": "Write a database audit report from collected metrics",
+    "summary": "Turns one PostgreSQL or MySQL audit folder into a report graded by per-metric thresholds and reviewable fix scripts, working from the files only and never connecting to the database.",
+    "benefits": [
+      "Grades every finding by per-metric thresholds, so two runs over the same data agree",
+      "Cites a metric id for every number and marks everything else as inference",
+      "Lists an area as fine only when its metric actually returned data",
+      "Writes fix scripts that prefer non-blocking DDL, with risk, preconditions and rollback first"
+    ]
+  }
+}
