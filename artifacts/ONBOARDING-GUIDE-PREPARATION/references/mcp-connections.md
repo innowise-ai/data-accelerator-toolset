@@ -68,6 +68,32 @@ These files often hold tokens in `env` or `headers`. Read the server names, type
 commands and URLs; never print or copy the values of environment variables or
 headers.
 
+## A code index
+
+If a code-index MCP is configured, the survey uses it for what plain reading does
+worst on a large repository: who references a function, where a symbol is
+defined, which files call a module. Recognise one by the tools it exposes in the
+session, such as code search, go to definition or find references, rather than by
+its name. Record where it runs, because that decides whether it may be used: a
+process on the person's machine, a server inside the client's infrastructure, or
+a service elsewhere.
+
+Use it only for repositories in the agreed plan, and only if the person confirms,
+as part of the plan, that the index is somewhere their client's code is allowed to
+be. An index is a copy of the code. One hosted outside that boundary is listed as
+a found source with that question, and is not queried.
+
+An index is as current as its last build. Where it reports the commit it indexed,
+compare that with the repository's `HEAD` and say in the guide how far behind it
+is. Check two or three of its answers against `git grep` before relying on it, and
+cite it in the guide as "via the code index, checked against grep". Where the two
+disagree, give the grep result and report the difference.
+
+The skill queries an index; it never builds, refreshes or runs one, and never
+proposes installing one by name. With no index connected, read the repositories
+as described in the skill. On a repository too large to survey that way, say so
+in the knowledge base's gaps and leave whether to set up an index to the lead.
+
 ## Proposing a connection
 
 For the second and third states, the guide proposes the connection. State what it
