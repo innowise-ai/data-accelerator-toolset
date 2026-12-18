@@ -59,6 +59,10 @@
   "Data engineering",
   "Spark"
  ],
+ "SNOWFLAKE-CORTEX-AGENT-REGRESSION-CHECK": [
+  "Data engineering",
+  "Snowflake"
+ ],
  "SNOWFLAKE-SEMANTIC-VIEW-DRIFT": [
   "Data engineering",
   "Snowflake"
@@ -199,6 +203,10 @@
  "DATA-QUALITY-CONTROLS": [
   "Data engineering",
   "Pipelines, SQL and data safety"
+ ],
+ "DATABASE-AUDIT-REPORT": [
+  "Database administration",
+  "PostgreSQL and MySQL"
  ],
  "MIGRATION-DATA-RECONCILIATION": [
   "Data engineering",
