@@ -1,6 +1,6 @@
 ---
 name: code-change-review
-description: Reviewing a code change - establishing intent first, then correctness, blast radius, compatibility and test coverage, with findings someone can act on. Use when asked to review a diff, branch or pull request.
+description: Reviewing a code change - establishing intent first, then correctness, blast radius, compatibility and test coverage, with findings someone can act on. For a change that writes data, also re-run safety, grain through joins, incremental logic, cost per run and secrets or personal data, read from the compiled SQL. Use when asked to review a diff, branch or pull request, including a dbt, SQL, Spark or pipeline change.
 ---
 
 # Reviewing a change
@@ -156,6 +156,30 @@ produce the same green suite.
 
 For designing the cases themselves, see
 [test-design-review](../TEST-DESIGN-REVIEW/SKILL.md).
+
+## When the change writes data
+
+A change to SQL, a dbt model, a Spark job, an orchestration task or ingestion code
+can pass every check above and still be wrong in ways only data shows: rows
+duplicated when the task is retried, rows multiplied by a join, late rows never
+loaded, or a full scan paid on every run. Tests seldom catch these, because they
+build once, from scratch, on a small fixture. For such a change, also answer:
+
+- **What happens on re-run?** For every write path, what the second run does to
+  the rows the first one wrote.
+- **Does the grain hold?** Trace one row through the change; at each join, what is
+  unique on the other side.
+- **For an incremental model:** does `unique_key` match the grain, which column
+  the incremental filter reads, what absorbs late rows, and whether rows already
+  loaded need the new logic.
+- **What does it cost per run, times runs per day?** Correct and expensive is
+  still a finding.
+- **Does a secret or personal data appear in the diff,** or reach a wider audience
+  because of it?
+
+For dbt, review the compiled SQL, not only the Jinja. The questions, the signs to
+look for in a diff, and what not to flag are in
+[references/data-pipeline-changes.md](references/data-pipeline-changes.md).
 
 ## Run what you can
 
