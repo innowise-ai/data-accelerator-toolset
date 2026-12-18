@@ -1,6 +1,6 @@
 ---
 name: completion-verification
-description: Confirming work is actually done before saying so - running the checks and reading the output, keeping passed/failed/skipped/never-run distinct, and reporting what was not verified. Use before reporting any task as done, fixed or passing.
+description: Confirming work is actually done before saying so - running the checks and reading the output, keeping passed/failed/skipped/not-run distinct, and reporting what was not verified. Use before reporting any task as done, fixed or passing.
 ---
 
 # Verifying work before reporting it done
@@ -76,6 +76,18 @@ both as verified, which is precisely the wrong inference.
 When a check could not run, say what stopped it. "Integration tests NOT RUN — require
 database credentials not present in this environment" is useful; silence is not.
 
+A test runner's `skipped` count is not this table's `SKIPPED`. A test someone marked
+to skip on purpose is `SKIPPED`. A test skipped by a condition such as a missing
+database, credential or service could not run here, and it is `NOT RUN`. Read the
+skip reasons before choosing the word, because the conditional skips are usually the
+integration tests that cover the change. Most runners print only the count by
+default, so ask for the reasons: `pytest -rs` lists each skip with its reason, and
+other runners have a verbose or skip-reason flag that does the same.
+
+One command can have more than one outcome. Report the tests that ran as `PASS` or
+`FAIL`, and name the skips in the same row with their own word and reason, so a
+`NOT RUN` never hides inside a `PASS`. Each `NOT RUN` also goes under *Not verified*.
+
 ## Verify the requirement, not only the code
 
 Green checks confirm the code does what the code does. They do not confirm it does
@@ -116,7 +128,7 @@ State what was run, what it returned, and what was not covered.
 ### Checks
 | Check | Command | Result |
 |-------|---------|--------|
-| Unit tests | `pytest tests/` | PASS - 214 passed, 0 failed, 3 skipped |
+| Unit tests | `pytest -rs tests/` | PASS - 214 passed, 0 failed; 1 SKIPPED (marked Windows-only); 2 NOT RUN (need Redis) |
 | Types | `mypy src/` | PASS - no issues |
 | Integration | `pytest tests/integration/` | NOT RUN - no database credentials here |
 | Reproduction | `pytest tests/test_sync.py::test_offset` | PASS - failed before the fix |
@@ -128,6 +140,7 @@ State what was run, what it returned, and what was not covered.
 
 ### Not verified
 - Integration path against a real database
+- Cache invalidation - its two tests need Redis, which is not available here
 - Behaviour under concurrent writes - not exercised by any test
 ```
 
@@ -136,7 +149,8 @@ always outside what was checked, and naming it is what lets the reader judge how
 the rest is worth. An empty section asserts complete coverage, which is almost never
 true.
 
-Report the three skipped tests. Report the check that could not run. The small
+Report the three skipped tests and which of them could not run. Report the check that
+could not run. The small
 inconvenience of an unclean report is the entire value of the report.
 
 ## Language that matches the evidence

@@ -26,6 +26,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history, so the overlap step can find what this change
+          # touched relative to main.
+          fetch-depth: 0
 
       # Artifact scripts promise Python 3.9+, so the tests run on that floor as
       # well as on a current version. The last version listed becomes `python`.
@@ -66,6 +70,53 @@ jobs:
           }
 
           Write-Host 'Catalog index is valid.'
+
+      - name: Lint artifact content
+        shell: pwsh
+        run: |
+          # Advisory: secrets, agent hooks and settings, and destructive
+          # commands in what an agent reads. Each finding is an annotation on
+          # the line, for the reviewer to judge; the step never fails. A
+          # finding that is intended goes in scripts/content-lint-allowlist.json
+          # with its reason.
+          $result = ./scripts/lint-catalog-content.ps1 -CatalogRoot . 6>$null
+
+          Write-Host "Linted $($result.FileCount) files in $($result.ArtifactCount) artifacts: $(@($result.Findings).Count) finding(s), $(@($result.Allowed).Count) allowlisted."
+          foreach ($finding in @($result.Findings)) {
+              Write-Host "::warning file=$($finding.Path),line=$($finding.Line),title=content-lint $($finding.Rule)::$($finding.Artifact): $($finding.Message)"
+          }
+          foreach ($entry in @($result.StaleAllowlist)) {
+              Write-Host "::warning file=scripts/content-lint-allowlist.json,title=content-lint stale allowlist::The entry for $($entry.path) [$($entry.rule)] matches nothing. Remove it."
+          }
+
+      - name: Report artifacts that overlap the ones changed
+        shell: pwsh
+        run: |
+          # Advisory: compares each artifact this change adds or edits with
+          # every other one, so a near-duplicate is seen in review rather than
+          # after release. A reported pair is a question, not a failure.
+          $base = git merge-base origin/main HEAD
+          if (-not $base) {
+              Write-Host 'No merge base with origin/main; nothing to compare.'
+              exit 0
+          }
+          $ids = @(git diff --name-only $base HEAD -- artifacts |
+              ForEach-Object { ($_ -split '/')[1] } |
+              Where-Object { $_ -and (Test-Path -LiteralPath "artifacts/$_" -PathType Container) } |
+              Sort-Object -Unique)
+          if ($ids.Count -eq 0) {
+              Write-Host 'No artifacts changed.'
+              exit 0
+          }
+
+          Write-Host "Comparing $($ids -join ', ') with the rest of the catalog."
+          $result = ./scripts/find-artifact-overlap.ps1 -CatalogRoot . -Id $ids 6>$null
+          foreach ($pair in @($result.Pairs)) {
+              $shared = if (@($pair.SharedTags).Count -gt 0) { "shared: $($pair.SharedTags -join ', ')" } else { 'no shared topics or applies_to' }
+              Write-Host ("::warning title=artifact overlap::{0} and {1} have similar descriptions (score {2:0.00}; {3}). Check that one is not a duplicate of the other." -f $pair.Left, $pair.Right, $pair.Score, $shared)
+          }
+          Write-Host "$(@($result.Pairs).Count) pair(s) at or above $($result.Threshold)."
+          exit 0
 
       - name: Verify upstream artifacts against their pinned commits
         shell: pwsh
