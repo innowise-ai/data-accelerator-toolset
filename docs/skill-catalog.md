@@ -41,7 +41,7 @@ one project gets.
 | **Trace a dbt column upstream and downstream** (`DBT-COLUMN-LINEAGE`) | dbt | data-modeling | Traces where a dbt model's column came from and what depends on it, without reading SQL by hand across the model chain. Requires dbt Cloud + MCP server. |
 | **Choose a dbt incremental strategy and unique key** (`DBT-INCREMENTAL-STRATEGY`) | dbt | data-modeling, performance | Chooses an incremental strategy and unique key that survive late data and schema drift. |
 | **Define what belongs in each dbt layer** (`DBT-LAYER-BOUNDARIES`) | dbt | data-modeling, data-quality | Establishes what belongs in each dbt layer and why the boundaries hold. |
-| **Port legacy SQL into dbt and reconcile it** (`DBT-LEGACY-SQL-MIGRATION`) | dbt | refactoring, data-modeling | Ports legacy SQL into dbt layer by layer and reconciles against the original. |
+| **Migrate legacy SQL and ETL jobs into dbt, from triage to decommission** (`DBT-LEGACY-SQL-MIGRATION`) | dbt | refactoring, data-modeling | Triages legacy jobs by consumer, moves them into dbt one domain at a time, reconciles each port with the original once and over a parallel run, and retires the legacy path. |
 | **Build and verify a new dbt model** (`DBT-MODEL-BUILD-VERIFY`) | dbt | data-modeling | Runs the build-and-verify loop for a new dbt model instead of stopping at compile. |
 | **Write dbt model and column descriptions** (`DBT-MODEL-DESCRIPTIONS`) | dbt | documentation | Writes model and column descriptions that state what the SQL cannot. |
 | **Refactor a dbt model and prove output is unchanged** (`DBT-MODEL-REFACTORING`) | dbt | refactoring | Restructures a dbt model while proving its output did not change. |
