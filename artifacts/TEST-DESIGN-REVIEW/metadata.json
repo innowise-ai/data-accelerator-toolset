@@ -1,6 +1,6 @@
 {
   "id": "TEST-DESIGN-REVIEW",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "source_path": "artifacts/TEST-DESIGN-REVIEW",
   "applies_to": {},
   "strength": "on-demand",

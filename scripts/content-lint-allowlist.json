@@ -1,0 +1,69 @@
+{
+  "entries": [
+    {
+      "path": "artifacts/PYTEST-DATA-PIPELINES/SKILL.md",
+      "rule": "sql-drop",
+      "contains": "DROP TABLE IF EXISTS users;",
+      "reason": "Integration test fixture that rebuilds its own table in a throwaway test database before each run."
+    },
+    {
+      "path": "artifacts/SCHEMA-EVOLUTION-PLANNING/SKILL.md",
+      "rule": "sql-drop",
+      "contains": "`DROP COLUMN`",
+      "reason": "Names the BigQuery DDL that is a metadata change, as part of explaining which schema changes break readers. Nothing is run."
+    },
+    {
+      "path": "artifacts/ONBOARDING-GUIDE-PREPARATION/references/mcp-connections.md",
+      "rule": "agent-settings",
+      "reason": "Lists the settings files that decide which MCP servers are approved, so the guide can report them. The skill reads them and writes nothing."
+    },
+    {
+      "path": "artifacts/RECENT-DISCUSSION-RESEARCH/references/grok-bot-x.md",
+      "rule": "cmd-rm-rf",
+      "contains": "trap 'rm -rf \"$X_POSTS_DIR\"' EXIT",
+      "reason": "Upstream. Removes the mktemp directory created two lines earlier in the same snippet."
+    },
+    {
+      "path": "artifacts/RECENT-DISCUSSION-RESEARCH/scripts/lib/youtube_yt.py",
+      "rule": "cmd-rm-rf",
+      "contains": "rm -rf \"$TMPD\"",
+      "reason": "Upstream. Removes the mktemp directory created at the start of the same remote script."
+    },
+    {
+      "path": "artifacts/RECENT-DISCUSSION-RESEARCH/references/setup-wizard.md",
+      "rule": "cmd-pipe-to-shell",
+      "contains": "https://x.ai/cli/install.sh | bash",
+      "reason": "Upstream. The vendor's install command for the optional Grok CLI, offered to the user as one setup choice among several."
+    },
+    {
+      "path": "artifacts/RECENT-DISCUSSION-RESEARCH/scripts/lib/grok_x.py",
+      "rule": "cmd-pipe-to-shell",
+      "contains": "https://x.ai/cli/install.sh | bash",
+      "reason": "Upstream. Install hint in the module docstring; never executed."
+    },
+    {
+      "path": "artifacts/RECENT-DISCUSSION-RESEARCH/scripts/lib/backends.py",
+      "rule": "cmd-pipe-to-shell",
+      "contains": "https://x.ai/cli/install.sh | bash",
+      "reason": "Upstream. Install hint in a message shown to the user; never executed."
+    },
+    {
+      "path": "artifacts/RECENT-DISCUSSION-RESEARCH/scripts/lib/health.py",
+      "rule": "cmd-pipe-to-shell",
+      "contains": "https://x.ai/cli/install.sh | bash",
+      "reason": "Upstream. Install hints in doctor messages shown to the user; never executed."
+    },
+    {
+      "path": "artifacts/RECENT-DISCUSSION-RESEARCH/scripts/lib/prescriptions.py",
+      "rule": "cmd-pipe-to-shell",
+      "contains": "https://x.ai/cli/install.sh | bash",
+      "reason": "Upstream. Install hint in a message shown to the user; never executed."
+    },
+    {
+      "path": "artifacts/RECENT-DISCUSSION-RESEARCH/scripts/lib/grok_x.py",
+      "rule": "agent-permission-bypass",
+      "contains": "\"bypassPermissions\",",
+      "reason": "Upstream. Runs the Grok CLI headless with permission prompts off, under a generated agent profile limited to X search, with --disallowed-tools and web search disabled. Re-read this call whenever the pin moves."
+    }
+  ]
+}
