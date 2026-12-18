@@ -61,6 +61,11 @@ git log --no-merges -i -E --grep='decid|instead of|switch(ed)? to|replac|migrat|
   --format='%ad %h %s' --date=short | head -40
 ```
 
+The commit search finds candidates, not decisions: in an active repository most
+of what it returns are ordinary changes that happen to replace or migrate
+something. Keep only those whose message or pull request argues for an approach
+over another, and read the rest no further.
+
 For each, link where it landed: the commit or pull request that carried it out and
 the path where it lives now. A record whose implementation cannot be found, or that
 the code now contradicts, stays in the list with that finding. Either the decision
@@ -109,6 +114,11 @@ git log --reverse --format='%ad %h %s' --date=short | head -5
 git log --diff-filter=D --name-only --format= | cut -d/ -f1-2 | sort | uniq -c | sort -rn | head -15
 git log -i --grep='^revert' --format='%ad %h %s' --date=short | head -20
 ```
+
+Only tags shaped like releases, such as `v1.4.0` or the code host's releases,
+are milestones. Some projects tag every branch or build; when most tags look like
+`<ticket>-<hash>`, say so, leave them out and take the skeleton from merged pull
+requests, changelogs and release notes instead.
 
 These show the releases, when the project started, which areas were removed and
 what was tried and undone. Closed epics, release notes, changelogs and decision
@@ -166,6 +176,10 @@ How work moves: ticket, branch name, pull request, review, release.
 
 ## Where knowledge lives
 | Source | What it holds | Seen in |
+
+## Taking over (only in the takeover mode)
+Jobs and schedules, hotspots, code with no reference found, modules nobody
+holds, rules inferred from code; see legacy-takeover.md.
 
 ## Gaps
 What the sources do not say or contradict, each with what was found.

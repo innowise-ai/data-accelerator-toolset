@@ -61,7 +61,9 @@ corrections were made:
 
 `CODEOWNERS` is the team's own declaration and comes first where it exists. When it
 and the history disagree, show both: a `CODEOWNERS` file nobody has updated since
-the team changed is common, and worth reporting as a gap. A shallow clone has
+the team changed is common, and worth reporting as a gap. So is a catch-all rule,
+such as `*` assigned to a few teams: it names no one for any module, so it does
+not come first; report it as a gap and let the history lead the table. A shallow clone has
 almost no history to count (`git rev-parse --is-shallow-repository` prints
 `true`); say so rather than ranking the few commits it holds.
 

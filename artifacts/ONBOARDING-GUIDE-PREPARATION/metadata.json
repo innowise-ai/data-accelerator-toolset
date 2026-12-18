@@ -1,6 +1,6 @@
 {
   "id": "ONBOARDING-GUIDE-PREPARATION",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "source_path": "artifacts/ONBOARDING-GUIDE-PREPARATION",
   "applies_to": {},
   "strength": "on-demand",
@@ -20,7 +20,8 @@
       "Summarises how the project got here and what is happening now, dated and taken only from confirmed sources",
       "Finds the helpers, macros and fixtures the rest of the code goes through, each with a call site to copy, and traces one real path for the reader's first task",
       "Looks for MCP servers everywhere they can be configured, plugins included, and proposes read-only connections only where none exists yet",
-      "Matches the project's and the reader's own skills to recurring tasks, and ends with a checklist of actions that each have a visible result and the open questions to take to the lead"
+      "For a team taking over a legacy system, lists what runs and when, where change concentrates, code with no reference found, modules nobody holds and rules found only in code, each as a finding to confirm; uses a configured code-index MCP where there is one",
+      "Matches the project's and the reader's own skills to recurring tasks, and ends with a checklist of actions that each have a visible result, including a first merged change by an agreed day, and the open questions to take to the lead"
     ]
   }
 }
