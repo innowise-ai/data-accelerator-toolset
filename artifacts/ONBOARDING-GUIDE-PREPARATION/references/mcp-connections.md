@@ -84,10 +84,12 @@ be. An index is a copy of the code. One hosted outside that boundary is listed a
 a found source with that question, and is not queried.
 
 An index is as current as its last build. Where it reports the commit it indexed,
-compare that with the repository's `HEAD` and say in the guide how far behind it
+compare that with the commit the guide describes and say in the guide how far behind it
 is. Check two or three of its answers against `git grep` before relying on it, and
 cite it in the guide as "via the code index, checked against grep". Where the two
-disagree, give the grep result and report the difference.
+disagree, report both. For whether a unit is used at all, a reference found by
+either rules it out as an unused-code candidate. For other answers, give the grep
+result, which reads the commit the guide describes, and the difference.
 
 The skill queries an index; it never builds, refreshes or runs one, and never
 proposes installing one by name. With no index connected, read the repositories

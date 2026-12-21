@@ -143,6 +143,10 @@ Sources read: <the part of the agreed plan the whole team can see>.
 Regenerate: on each newcomer's run, and after <structural changes>; see the
 dates above.
 
+## Taking over (only in the takeover mode; first, before everything else)
+What runs and when, first; then hotspots, code with no reference found, modules
+nobody holds, rules inferred from code; see legacy-takeover.md.
+
 ## What the project is for
 Two or three sentences, each with its source, or one line saying no source
 states it.
@@ -176,10 +180,6 @@ How work moves: ticket, branch name, pull request, review, release.
 
 ## Where knowledge lives
 | Source | What it holds | Seen in |
-
-## Taking over (only in the takeover mode)
-Jobs and schedules, hotspots, code with no reference found, modules nobody
-holds, rules inferred from code; see legacy-takeover.md.
 
 ## Gaps
 What the sources do not say or contradict, each with what was found.

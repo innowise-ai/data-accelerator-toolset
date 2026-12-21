@@ -4,7 +4,7 @@ Read this when the questionnaire says the reader is taking over a system rather
 than joining a team that runs it: the people who built it have left, are leaving,
 or were another vendor. The rest of the skill still applies. What changes is the
 order of the survey, how "who to ask" is read, and four additions to the
-knowledge base, gathered in one section of it, "Taking over" (see [the
+knowledge base, gathered in its first section, "Taking over" (see [the
 template](knowledge-base.md#the-template)).
 
 The ordinary guide assumes someone can answer the open questions. In a takeover
@@ -41,22 +41,40 @@ own, because it is code nobody can find by searching.
 ## Where change concentrates
 
 The areas that changed most and are largest are where the takeover will hurt
-first: they are hard to read and they keep needing changes. Rank files by how often
-they changed in a window, here twelve months because legacy systems change slowly,
-and show their size beside it:
+first: they are hard to read and they keep needing changes. Count how often each
+file changed in a window, here twelve months because legacy systems change slowly,
+and rank by that count times the file's length in lines:
 
 ```bash
-git log --no-merges --since='12 months ago' --name-only --format= \
-  | sort | uniq -c | sort -rn | head -40 \
-  | while read -r n f; do [ -f "$f" ] && printf '%s\t%s\t%s\n' "$n" "$(wc -l < "$f")" "$f"; done
+cd "$(git rev-parse --show-toplevel)"   # log prints paths from the root
+ref=origin/main                          # origin/<default>, see the survey
+skip=$(grep -hoE '^[0-9a-f]{40}' .git-blame-ignore-revs 2>/dev/null | tr '\n' ' ')
+git log "$ref" --no-merges --since='12 months ago' --name-only --format='@%H' \
+    -- . ':!*.lock' ':!*package-lock.json' ':!*pnpm-lock.yaml' ':!*go.sum' ':!*CHANGELOG*' \
+  | awk -v skip="$skip" 'BEGIN { n = split(skip, s, " "); for (i = 1; i <= n; i++) ig[s[i]] = 1 }
+      /^@/ { c = substr($0, 2); next }
+      NF && !(c in ig)' \
+  | sort | uniq -c | sort -rn | head -200 \
+  | while read -r n f; do
+      l=$(git show "$ref:$f" 2>/dev/null | wc -l)
+      [ "$l" -gt 0 ] && printf '%s\t%s\t%s\t%s\n' "$((n * l))" "$n" "$l" "$f"
+    done \
+  | sort -rn | head -20
 ```
 
-Report the top ten or so as hotspots, with both numbers and the window. A hotspot
-is a place to read first and to ask about, not a verdict on the code. Correct the
-count the same way as for [who to ask](who-to-ask.md): leave out the commits that
-only reformatted or moved files, and name them. With no history in the window,
-say so; a quiet legacy system has no hotspots to rank, and the traced path is then
-the only guide to where the first change lands.
+The columns are the score, the change count, the lines and the path; files deleted
+since are dropped. Only the 200 most-changed files are sized, which keeps the
+command fast on a large repository: a file that rarely changes is not a hotspot
+however long it is. Lockfiles and changelogs are left out by the pathspecs at the
+end; add the project's generated paths the same way (`':!dist/*'`). Commits listed
+in `.git-blame-ignore-revs` are dropped; add the hashes of other mass changes,
+such as a reformat or a move found while building [who to ask](who-to-ask.md), to
+`skip`, and name them in the guide.
+
+Report the top ten or so as hotspots, with the score, both numbers and the window.
+A hotspot is a place to read first and to ask about, not a verdict on the code.
+With no history in the window, say so; a quiet legacy system has no hotspots to
+rank, and the traced path is then the only guide to where the first change lands.
 
 ## Code nothing seems to use
 
@@ -85,9 +103,12 @@ questions ("who takes `<module>`?"), ordered by how close each is to the reader'
 first task and to the hotspots.
 
 Ask the lead also for handover contacts: the previous vendor's engineer, the client
-person who ran the system, whoever answers when a job fails. They go into the
-table with what they can answer, under the same rule as everyone else in it: names
-and roles, nothing more.
+person who ran the system, whoever answers when a job fails. They go into this
+reader's start, with their role and what they can answer, not into the knowledge
+base: they are usually not in the repository's history, and the knowledge base
+names only people the history already shows (see [Where the guide
+goes](../SKILL.md#where-the-guide-goes)). One who does appear in the history goes
+into the table like anyone else.
 
 ## Rules found only in code
 

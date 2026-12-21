@@ -141,10 +141,18 @@ access, so the plan is what limits it, not the browser.
 ## Survey the repositories
 
 Survey each repository the person named, starting with the one the first task
-lands in. A local clone is read directly, after `git fetch` and a look at how far
-its branch is behind the upstream (`git status -sb`): a guide built from a clone a
-month behind describes a project that no longer exists. Survey the upstream state,
-or say in the guide which commit it describes. If a code-index MCP is configured,
+lands in. A guide built from a clone a month behind describes a project that no
+longer exists, and the clone is the person's, so it is read without being changed.
+Run `git fetch`, which only updates the remote-tracking branches, then survey the
+default branch as `origin/<default>` (`git symbolic-ref --short
+refs/remotes/origin/HEAD` names it): `git log origin/<default>`, `git show
+origin/<default>:<path>`, and `origin/<default>` in place of `HEAD` in every
+command in this skill and its references. After a fetch, `HEAD` and the local
+branches are still where they were, and `git status -sb` shows a lag only for the
+checked-out branch and only if it has an upstream, so an empty answer there means
+nothing. Never pull, check out, reset or stash in the person's clone. Report the
+lag as `git rev-list --count HEAD..origin/<default>` and state in the guide which
+commit it describes; with no remote, say so and describe `HEAD`. If a code-index MCP is configured,
 use it where this section counts references; how, and when not to, is in [A code
 index](references/mcp-connections.md#a-code-index). Without one, read as below. One that is not cloned can be read
 through the code host's CLI or API with the person's own access, or cloning it
@@ -572,8 +580,10 @@ reader every time someone joins. Use that. Ask each newcomer to mark the checkli
 items that failed or misled them, and treat every mark as a defect in the guide
 or, more often, in the project's own documentation. The date of the first merged
 change at the top of each reader's start is the one number the guide can be
-measured by: compared across newcomers, it shows whether the guide shortened
-anything.
+measured by. The reader's start is not kept, so ask the lead to copy that date,
+with the start date and the agreed day, into a record they keep outside the
+guide, such as the team's onboarding notes. Only there can it be compared across
+newcomers to show whether the guide shortened anything.
 
 ## Before handing it over
 
@@ -589,13 +599,14 @@ anything.
   documented or inferred.
 - "Who to ask about what" states its window, excludes merges, bots and the mass
   changes it names, gives each person's latest change, puts `CODEOWNERS` first
-  where it exists, holds no email address, and was checked by the lead before
+  for each module a rule more specific than a catch-all covers, holds no email address, and was checked by the lead before
   being shared.
 - Each decision links to its record and to where it landed, or says the
   implementation could not be found.
 - Every command has a source and says whether it was run or only read.
-- Each repository's surveyed commit is stated, and the clone was fetched or its
-  lag reported. A code index was used only if in the plan, and its answers were
+- Each repository's surveyed commit is stated, the clone was fetched and read at
+  `origin/<default>` or its lag reported, and nothing in it was pulled, checked
+  out, reset or stashed. A code index was used only if in the plan, and its answers were
   checked against grep.
 - In a takeover, jobs, hotspots, unused-code candidates, unheld modules and rules
   inferred from code are each worded as findings, with no removal or migration
