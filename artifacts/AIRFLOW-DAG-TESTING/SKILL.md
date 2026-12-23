@@ -63,8 +63,9 @@ the one that parses the files in the deployment.
 
 `DagBag` already records a dependency cycle, and a `dag_id` defined in two
 different files, as import errors, so the import test covers both. A `dag_id`
-repeated within one file is not an error: the later DAG replaces the earlier
-one in the bag. That is what a factory produces when it loops over a config
+repeated within one file is not an error: only one of the two DAGs stays in
+the bag, and not necessarily the later one, because `DagBag` collects a file's
+DAGs in a set. That is what a factory produces when it loops over a config
 with a repeated name, and one of the two pipelines never runs. Assert that the
 names in the factory's config are unique.
 
@@ -109,54 +110,109 @@ fail while the test parses the files.
 such as `dags/common/config.py`, where module-level config reads usually live,
 is cached in `sys.modules` after the first parse or import in the test process
 and does not run again. A second parse in the same process therefore does not
-see what the helpers do at import time. Drop the repository's own modules from
-`sys.modules` before such a parse (or run it in a separate process):
+see what the helpers do at import time. Deleting the repository's modules from
+`sys.modules` in the test process is not a fix: a test module that imported a
+task callable at collection keeps the old module while `mock.patch` patches a
+re-imported copy, so the callable reaches the real source depending on test
+order. Parse in a separate Python process instead. Every helper runs again,
+including one in a package without an `__init__.py` or outside `dags/`, and a
+patch made for the parse ends with that process:
 
 ```python
+import json
+import os
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-from airflow.sdk import Variable  # 2.x: from airflow.models import Variable
-
 DAGS_FOLDER = Path("dags").resolve()
+# The repository's own code: the DAG files and the helpers they import.
+OWN_CODE = [p.resolve() for p in map(Path, ("dags", "plugins", "include")) if p.is_dir()]
+
+PARSE = r'''
+import importlib, json, sys
+from pathlib import Path
+from airflow.models import DagBag
+
+dags_folder, out, own_code, refuse, warm = sys.argv[1:]
+roots = [Path(p) for p in json.loads(own_code)]
 
 
-def fresh_dagbag():
-    """Parse the DAG folder with the repository's own modules imported anew."""
-    for name, module in list(sys.modules.items()):
-        path = getattr(module, "__file__", None)
-        if path and DAGS_FOLDER in Path(path).resolve().parents:
-            del sys.modules[name]
-    return DagBag(dag_folder=str(DAGS_FOLDER), include_examples=False)
+def is_own(module):
+    paths = [getattr(module, "__file__", None), *getattr(module, "__path__", [])]
+    return any(p and any(r == Path(p).resolve() or r in Path(p).resolve().parents
+                         for r in roots) for p in paths)
 
 
-@pytest.fixture(scope="session")
-def strict_dagbag():
-    def refuse(*args, **kwargs):
-        raise AssertionError("Variable read while parsing a DAG file")
+def refuse_read(*args, **kwargs):
+    raise AssertionError("Variable read while parsing a DAG file")
 
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(Variable, "get", refuse)
-        bag = fresh_dagbag()
-    return bag
+
+if refuse == "1":
+    for path in ("airflow.sdk", "airflow.models"):  # each import path a DAG file may use
+        try:
+            importlib.import_module(path).Variable.get = refuse_read
+        except (ImportError, AttributeError):
+            pass
+
+if warm == "1":  # pay the libraries' one-time import cost, then run the repository's code again
+    DagBag(dag_folder=dags_folder, include_examples=False)
+    for name in [n for n, m in list(sys.modules.items()) if is_own(m)]:
+        del sys.modules[name]
+
+bag = DagBag(dag_folder=dags_folder, include_examples=False)
+with open(out, "w") as f:
+    json.dump({
+        "import_errors": bag.import_errors,
+        "dags": {
+            dag_id: {
+                "start_date": str(dag.start_date),
+                "task_start_dates": {t.task_id: str(t.start_date) for t in dag.tasks},
+            }
+            for dag_id, dag in bag.dags.items()
+        },
+        "parse_seconds": {s.file: s.duration.total_seconds() for s in bag.dagbag_stats},
+    }, f)
+'''
+
+
+def parse_dags(*, refuse_variables=False, warm=False):
+    """Parse the DAG folder in a fresh Python process; return what the tests compare."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "bag.json"
+        subprocess.run(
+            [sys.executable, "-c", PARSE, str(DAGS_FOLDER), str(out),
+             json.dumps([str(p) for p in OWN_CODE]),
+             str(int(refuse_variables)), str(int(warm))],
+            # The test process's import path, including what pytest's `pythonpath` added.
+            env={**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)},
+            check=True,
+        )
+        return json.loads(out.read_text())
+
+
+def test_no_variable_reads_at_parse_time():
+    errors = parse_dags(refuse_variables=True)["import_errors"]
+    assert errors == {}, "\n".join(f"{path}: {error}" for path, error in errors.items())
 ```
 
-The bag is built inside the `with` block and returned after it, so the patch
-ends with the parse. A fixture that yields inside the block would keep
-`Variable.get` refused for every later test in the session, including the
-`dag.test()` runs below, whose tasks read variables at run time as they
-should.
+Extend `OWN_CODE` to wherever the repository keeps code its DAG files import.
+The patch exists only in the parsing process, so the `dag.test()` runs below,
+whose tasks read variables at run time as they should, are not affected. It
+covers both `Variable` import paths, because on 3.x `airflow.sdk` and
+`airflow.models` hold different classes.
 
-Patch the `Variable` class the DAG files import; a repository that uses both
-import paths needs both patched. A refused lookup appears in
-`strict_dagbag.import_errors` with the file that made it. The fix is to read the
-value inside the task, or in a template (`{{ var.value.x }}`), which renders at
-run time. Most hooks resolve their connection when they connect, not when they
-are built, so constructing one at module level is cheap, while a query run at
-module level is the same problem as a variable read. Where the CI runner allows
-it, running the import test with no outbound network (pytest-socket's
-`--disable-socket`, for example) catches HTTP calls and bucket listings at
-import time the same way.
+A refused lookup appears in `import_errors` with the file that made it. The fix
+is to read the value inside the task, or in a template (`{{ var.value.x }}`),
+which renders at run time. Most hooks resolve their connection when they
+connect, not when they are built, so constructing one at module level is cheap.
+A query or a bucket listing at module level is the same problem as a variable
+read, but this test refuses only `Variable.get` and does not see it. Where the
+CI runner allows it, run the import tests with no outbound network as well
+(pytest-socket's `--disable-socket`, for example), which fails HTTP calls,
+queries and bucket listings at import time. Without that run, those lookups are
+not covered.
 
 ### Parse time
 
@@ -168,16 +224,14 @@ taken from the parse loop over and over. Fail the build on an order-of-magnitude
 regression, not on noise:
 
 ```python
-def test_dag_files_parse_fast(dagbag):  # the first parse has warmed up the libraries
-    slow = {
-        stat.file: round(stat.duration.total_seconds(), 1)
-        for stat in fresh_dagbag().dagbag_stats
-        if stat.duration.total_seconds() > 2
-    }
+def test_dag_files_parse_fast():
+    seconds = parse_dags(warm=True)["parse_seconds"]
+    slow = {path: round(s, 1) for path, s in seconds.items() if s > 2}
     assert not slow, f"DAG files slow to parse: {slow}"
 ```
 
-Time a second parse, not the first. In the first parse of a test process, the
+Time a second parse, not the first; `warm=True` parses once, drops the
+repository's own modules and times the second parse. In the first parse of a test process, the
 first DAG file that imports a heavy library (a provider, pandas, a cloud SDK)
 is charged with that library's one-time import, which alone can exceed the
 budget, while every later file that imports it is not. The scheduler
@@ -193,31 +247,34 @@ import time, which costs seconds, not to track a change of a few percent.
 
 ### Parse determinism
 
-Parse the folder twice, each time with the repository's modules imported
-anew, and compare. A DAG whose structure differs between two parses of the
-same files is computed at import time from the clock or a random value: a
-`start_date` from `now()`, a task id with a random suffix. The scheduler sees a
-different graph on each parse, and runs that are already in flight may find
-their tasks gone.
+Parse the folder twice, each time in a fresh process, and compare. A DAG whose
+structure differs between two parses of the same files is computed at import
+time from the clock or a random value: a `start_date` from `now()`, a task id
+with a random suffix. The scheduler sees a different graph on each parse, and
+runs that are already in flight may find their tasks gone.
 
 ```python
 def test_parse_is_deterministic():
-    first = fresh_dagbag()
-    second = fresh_dagbag()
-    assert set(first.dag_ids) == set(second.dag_ids)
-    for dag_id, dag in first.dags.items():
-        other = second.dags[dag_id]
-        assert dag.start_date == other.start_date, dag_id
-        assert set(dag.task_ids) == set(other.task_ids), dag_id
+    first, second = parse_dags()["dags"], parse_dags()["dags"]
+    assert first.keys() == second.keys()
+    for dag_id, dag in first.items():
+        assert dag == second[dag_id], dag_id  # start dates of the DAG and of every task
 ```
 
-Without `fresh_dagbag()`, a `now()` in a helper module would run once and give
-both parses the same value. The two parses are moments apart, so the test also
-cannot see a value that changes more slowly: a structure read from a bucket
-listing or a table changes only when the source does, which the parse-time
-lookup test above catches instead, and `days_ago(1)` returns midnight, so two
-parses on the same day agree. `days_ago` is removed in 3.x, and its
-replacement must be a fixed date anyway.
+The test compares each task's `start_date` as well as the DAG's. On 2.x a
+datetime given as `start_date` in `default_args`, where
+[airflow-dag-structure](../AIRFLOW-DAG-STRUCTURE/SKILL.md) puts it, only sets
+the DAG's timezone; `dag.start_date` stays `None` on both parses, and only the
+tasks carry the date.
+
+In one process, a `now()` in a helper module would run once and give both
+parses the same value. The two parses are moments apart, so the test also
+cannot see a value that changes more slowly. A structure read from a bucket
+listing or a table changes only when the source does; neither this test nor
+the parse-time lookup test catches it, only the run with no outbound network
+described above. `days_ago(1)` returns midnight, so two parses on the same day
+agree. `days_ago` is removed in 3.x, and its replacement must be a fixed date
+anyway.
 
 ## Assert the graph that matters, not the whole graph
 
@@ -291,8 +348,13 @@ string, because templates render as strings unless the DAG sets
 `render_template_as_native_obj=True`; a test that passes datetimes to such a
 callable checks a type production never sends. On 3.x a run with no logical
 date, such as a manual trigger without one or a run triggered by an asset
-event, has no data interval: the context has no `data_interval_*` keys, and a
-TaskFlow task gets `None` for both. The test passes the values itself and can
+event, has no data interval: the context has no `data_interval_*` keys. Airflow
+passes a callable only the context keys that exist, so a TaskFlow task or a
+`PythonOperator` callable declared as `def f(data_interval_start,
+data_interval_end)` raises `TypeError` on such a run, while a test that passes
+`None` stays green. Declare both with a default,
+`data_interval_start=None, data_interval_end=None`, and handle the case where
+they are missing. The test passes the values itself and can
 try the cases that break window logic: the last day of a month, a
 daylight-saving change in a local timezone, a window with no rows, and on 3.x
 an interval of `None`.
@@ -303,38 +365,50 @@ function. Testing the producer and the consumer of an XCom together checks the
 contract between them:
 
 ```python
+from unittest import mock
+
 import pendulum
 
 from orders_daily import extract_orders, load_orders
 
+START = pendulum.datetime(2024, 3, 31, tz="UTC")
+END = pendulum.datetime(2024, 4, 1, tz="UTC")
+TICK = pendulum.duration(microseconds=1)
+# Just before the start, at the start, just before the end, at the end.
+SOURCE_ROWS = [
+    {"id": i, "created_at": t} for i, t in enumerate([START - TICK, START, END - TICK, END])
+]
+
 
 def test_window_is_half_open():
-    rows = extract_orders.function(
-        data_interval_start=pendulum.datetime(2024, 3, 31, tz="UTC"),
-        data_interval_end=pendulum.datetime(2024, 4, 1, tz="UTC"),
-    )
-    assert all(r["created_at"] < pendulum.datetime(2024, 4, 1, tz="UTC") for r in rows)
+    with mock.patch("orders_daily.fetch_rows", return_value=SOURCE_ROWS):
+        rows = extract_orders.function(data_interval_start=START, data_interval_end=END)
+    assert [r["id"] for r in rows] == [1, 2]
 
 
 def test_load_accepts_what_extract_returns():
-    rows = extract_orders.function(
-        data_interval_start=pendulum.datetime(2024, 3, 31, tz="UTC"),
-        data_interval_end=pendulum.datetime(2024, 4, 1, tz="UTC"),
-    )
-    assert load_orders.function(rows) == len(rows)
+    with mock.patch("orders_daily.fetch_rows", return_value=SOURCE_ROWS):
+        rows = extract_orders.function(data_interval_start=START, data_interval_end=END)
+    with mock.patch("orders_daily.write_rows") as write:
+        assert load_orders.function(rows) == len(rows)
+    write.assert_called_once()
 ```
 
-The source call inside `extract_orders` is mocked at the I/O boundary, as in
-pytest-data-pipelines.
+`fetch_rows` and `write_rows` stand for the source and target calls, mocked
+at the I/O boundary as in pytest-data-pipelines. The window test asserts
+exactly which rows come back: a check that only the upper bound holds passes
+on an empty result and on a callable that ignores `data_interval_start`. When
+the window is applied in the query rather than in Python, assert the bounds
+and the comparison operators the query receives instead.
 
 ## Run the DAG once, without the scheduler
 
 `dag.test()` runs one DAG run in the test process: tasks execute in dependency
 order with their real operators, templates are rendered, and XComs pass from
 task to task. No scheduler is involved, and by default no executor. It needs a
-metadata database (SQLite after `airflow db migrate` is enough; `db init`
-before 2.7), and it takes connections and variables from local files, which is
-how it is pointed at non-production targets:
+metadata database (SQLite after `airflow db migrate` is enough, except on
+3.1.0, below; `db init` before 2.7), and it takes connections and variables
+from local files, which is how it is pointed at non-production targets:
 
 ```python
 @pytest.mark.integration
@@ -348,21 +422,31 @@ def test_orders_daily_runs_end_to_end(dagbag):
     assert run.state == "success"
 ```
 
+The example needs 2.7 or later, where `dag.test()` returns the `DagRun` (on
+2.6 it returns nothing), and on 3.x, 3.0.2 or later: in 3.0.0 and 3.0.1 the
+`airflow.sdk` `DAG` class has no `test()` method.
+
 `mark_success_pattern` (2.10 and later) marks the matching tasks successful
 without running them.
 Use it for tasks whose effect cannot be undone or reaches outside the test
 targets (a partner notification, a publish to a production share), so the rest
-of the run can still be proved. From 3.2, when the DAG has no version in the
+of the run can still be proved. From 3.1.1, when the DAG has no version in the
 test database yet, `dag.test()` also syncs the configured DAG bundles into it,
 so point the default bundle, or `[core] dags_folder`, at the repository's DAG
-folder.
+folder. On 3.1.0 it does not, and creating the run fails with "the dag is not
+serialized" until the DAG is serialized into the test database first, for
+example with `airflow dags reserialize`.
 
 The command-line equivalents are useful while writing the DAG:
 `airflow dags test <dag_id> <date>` runs the whole DAG the same way;
 `airflow tasks test <dag_id> <task_id> <date>` runs one task without checking
-its dependencies or recording its state; `airflow tasks render <dag_id>
-<task_id> <date>` prints the task's rendered templates, the quickest way to see
-the SQL a templated task would run for a given interval.
+its dependencies. Up to 3.0.1 it does not record the task's state. From 3.0.2,
+when a run already exists for that date, it reuses the run and writes the
+task's state to it, so against a shared metadata database it overwrites the
+state of a past run: use a test database, or a date with no run.
+`airflow tasks render <dag_id> <task_id> <date>` prints the task's rendered
+templates, the quickest way to see the SQL a templated task would run for a
+given interval.
 
 ## What still needs a deployment
 
@@ -405,8 +489,9 @@ In order of value for the effort:
 - [ ] Import test runs with the deployment's Airflow, provider and Python versions
 - [ ] The deployment's cluster policy module is loaded in the test environment
 - [ ] Expected DAG ids asserted, not only an empty `import_errors`
-- [ ] Variable reads at parse time fail the test; parse time has a budget
-- [ ] Two parses of the DAG folder produce the same DAGs, tasks and start dates
+- [ ] Variable reads at parse time fail the test, in a separate process; parse time has a budget
+- [ ] Queries and listings at import time are caught by a run with no outbound network, or stated as not covered
+- [ ] Two parses of the DAG folder produce the same DAGs, tasks and start dates, task start dates included
 - [ ] Graph tests assert specific edges and trigger rules, not the whole graph
 - [ ] Every task that does work has an `execution_timeout`
 - [ ] Callables take the data interval as arguments; TaskFlow tasks tested via `.function`
