@@ -26,7 +26,7 @@ night learns it from the incident.
 Look for them in configuration, not by asking the scheduler: crontab files and
 `cron` lines in deployment scripts, scheduled CI workflows (`on: schedule` and its
 equivalents), orchestrator definitions such as Airflow DAGs and their
-`schedule`, Kubernetes `CronJob` manifests, systemd timers, scheduler exports
+`schedule` (`schedule_interval` or `timetable` before Airflow 2.4), Kubernetes `CronJob` manifests, systemd timers, scheduler exports
 checked into the repository (SQL Server Agent jobs, Windows Task Scheduler XML),
 and job definitions for dbt or a data platform. For each, give its name, its
 schedule as written, the entry point it runs with its path, and the file that
@@ -48,15 +48,15 @@ and rank by that count times the file's length in lines:
 ```bash
 cd "$(git rev-parse --show-toplevel)"   # log prints paths from the root
 ref=origin/main                          # origin/<default>, see the survey
-skip=$(grep -hoE '^[0-9a-f]{40}' .git-blame-ignore-revs 2>/dev/null | tr '\n' ' ')
-git log "$ref" --no-merges --since='12 months ago' --name-only --format='@%H' \
+skip=$(git show "$ref:./.git-blame-ignore-revs" 2>/dev/null | grep -oE '^[0-9a-f]{40}' | tr '\n' ' ')
+git -c core.quotePath=false log "$ref" --no-merges --since='12 months ago' --name-only --format='@%H' \
     -- . ':!*.lock' ':!*package-lock.json' ':!*pnpm-lock.yaml' ':!*go.sum' ':!*CHANGELOG*' \
   | awk -v skip="$skip" 'BEGIN { n = split(skip, s, " "); for (i = 1; i <= n; i++) ig[s[i]] = 1 }
       /^@/ { c = substr($0, 2); next }
       NF && !(c in ig)' \
   | sort | uniq -c | sort -rn | head -200 \
   | while read -r n f; do
-      l=$(git show "$ref:$f" 2>/dev/null | wc -l)
+      l=$(git show "$ref:./$f" 2>/dev/null | wc -l)
       [ "$l" -gt 0 ] && printf '%s\t%s\t%s\t%s\n' "$((n * l))" "$n" "$l" "$f"
     done \
   | sort -rn | head -20
@@ -67,9 +67,13 @@ since are dropped. Only the 200 most-changed files are sized, which keeps the
 command fast on a large repository: a file that rarely changes is not a hotspot
 however long it is. Lockfiles and changelogs are left out by the pathspecs at the
 end; add the project's generated paths the same way (`':!dist/*'`). Commits listed
-in `.git-blame-ignore-revs` are dropped; add the hashes of other mass changes,
-such as a reformat or a move found while building [who to ask](who-to-ask.md), to
-`skip`, and name them in the guide.
+in `.git-blame-ignore-revs` at `$ref` are dropped; add the full 40-character
+hashes of other mass changes, such as a reformat or a move found while building
+[who to ask](who-to-ask.md), to `skip`, and name them in the guide. A short hash
+matches nothing and leaves the commit counted. `core.quotePath=false` keeps
+non-ASCII file names unquoted, so they are sized rather than dropped, and the
+`./` in `"$ref:./<path>"` keeps Git Bash on Windows from rewriting a path that
+starts with a dot.
 
 Report the top ten or so as hotspots, with the score, both numbers and the window.
 A hotspot is a place to read first and to ask about, not a verdict on the code.
@@ -96,8 +100,10 @@ of what runs in production, which this guide does not have.
 ## Modules nobody holds
 
 Build [who to ask about what](who-to-ask.md) as usual, then mark the modules no one
-holds: no author in the window, every recent author someone the lead says has left,
-and no `CODEOWNERS` entry other than a catch-all. For each, give the last change and
+holds: no author in the window, or every recent author someone the lead says has
+left; and no specific `CODEOWNERS` entry naming someone still on the project. A
+module whose only owner in `CODEOWNERS` has left is unheld too, and its row in who
+to ask says so rather than putting that owner first. For each, give the last change and
 who made it, and write "no current owner known". These go to the lead as open
 questions ("who takes `<module>`?"), ordered by how close each is to the reader's
 first task and to the hotspots.
@@ -115,10 +121,14 @@ into the table like anyone else.
 The ordinary guide states that a rule exists only in code and stops there. In a
 takeover that is not enough, because the code is often the only record left and
 the reader will be asked about it in the first week. So list them: hardcoded
-dates, ids, account or status filters, thresholds and special cases, on the first
-task's path and in the hotspots. Write each as "inferred from code: `<path>:<line>`
-— <what it does>; intended rule not documented", and put it both in the gaps and
-in the questions for the handover sessions.
+dates, ids, account or status filters, thresholds and special cases. Write each
+as "inferred from code: `<path>:<line>` — <what it does>; intended rule not
+documented". Those in the hotspots are the same for every newcomer and go into the
+knowledge base, in its gaps and its "Taking over" section. Those on this reader's
+first-task path, outside the hotspots, go into the reader's start: the knowledge
+base does not change with the reader, and the next newcomer would read one
+person's selection as the system's full list. Both go into the questions for the
+handover sessions.
 
 The label carries the whole point. A rule marked inferred is a question; the same
 sentence without the label is a business rule the reader will defend in review.

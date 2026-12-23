@@ -57,7 +57,7 @@ the result. Look for them in:
 - commits whose message records one:
 
 ```bash
-git log --no-merges -i -E --grep='decid|instead of|switch(ed)? to|replac|migrat|deprecat' \
+git log origin/<default> --no-merges -i -E --grep='decid|instead of|switch(ed)? to|replac|migrat|deprecat' \
   --format='%ad %h %s' --date=short | head -40
 ```
 
@@ -110,9 +110,9 @@ the skeleton:
 
 ```bash
 git tag --sort=creatordate --format='%(creatordate:short) %(refname:short)'
-git log --reverse --format='%ad %h %s' --date=short | head -5
-git log --diff-filter=D --name-only --format= | cut -d/ -f1-2 | sort | uniq -c | sort -rn | head -15
-git log -i --grep='^revert' --format='%ad %h %s' --date=short | head -20
+git log origin/<default> --reverse --format='%ad %h %s' --date=short | head -5
+git log origin/<default> --diff-filter=D --name-only --format= | cut -d/ -f1-2 | sort | uniq -c | sort -rn | head -15
+git log origin/<default> -i --grep='^revert' --format='%ad %h %s' --date=short | head -20
 ```
 
 Only tags shaped like releases, such as `v1.4.0` or the code host's releases,
@@ -145,7 +145,7 @@ dates above.
 
 ## Taking over (only in the takeover mode; first, before everything else)
 What runs and when, first; then hotspots, code with no reference found, modules
-nobody holds, rules inferred from code; see legacy-takeover.md.
+nobody holds, rules inferred from code in the hotspots; see legacy-takeover.md.
 
 ## What the project is for
 Two or three sentences, each with its source, or one line saying no source

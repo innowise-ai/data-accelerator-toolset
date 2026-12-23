@@ -144,10 +144,14 @@ Survey each repository the person named, starting with the one the first task
 lands in. A guide built from a clone a month behind describes a project that no
 longer exists, and the clone is the person's, so it is read without being changed.
 Run `git fetch`, which only updates the remote-tracking branches, then survey the
-default branch as `origin/<default>` (`git symbolic-ref --short
-refs/remotes/origin/HEAD` names it): `git log origin/<default>`, `git show
-origin/<default>:<path>`, and `origin/<default>` in place of `HEAD` in every
-command in this skill and its references. After a fetch, `HEAD` and the local
+default branch as `origin/<default>`. Ask the remote which branch that is with
+`git ls-remote --symref origin HEAD` (the first line reads `ref:
+refs/heads/<default>`): it changes nothing in the clone, while the clone's own
+`origin/HEAD` may be unset or still name a branch the remote has since renamed.
+The commands in this skill and its references name `origin/<default>` where they
+read history; any `git log`, `git shortlog` or `git grep` without a ref reads the
+stale checkout, so add `origin/<default>` to it (`git show
+origin/<default>:<path>` for a single file). After a fetch, `HEAD` and the local
 branches are still where they were, and `git status -sb` shows a lag only for the
 checked-out branch and only if it has an upstream, so an empty answer there means
 nothing. Never pull, check out, reset or stash in the person's clone. Report the
@@ -188,8 +192,8 @@ reader to what has to be inferred, and each step is checked against the next.
    A newcomer's first tasks will almost certainly land there.
 
 ```bash
-git log --since='3 months ago' --name-only --format= | sort | uniq -c | sort -rn | head -30
-git log -15 --format='%h %ad %s' --date=short
+git log origin/<default> --since='3 months ago' --name-only --format= | sort | uniq -c | sort -rn | head -30
+git log origin/<default> -15 --format='%h %ad %s' --date=short
 git branch -r --sort=-committerdate | head -20
 ```
 
@@ -595,7 +599,8 @@ newcomers to show whether the guide shortened anything.
   every newcomer and shows its date and the commit of each repository; the
   reader's start names its reader and their first task.
 - The goal and the business rules come from documents and cite them; neither was
-  read out of the code. Each statement about the architecture is marked
+  read out of the code. The one exception is a takeover's rules labelled
+  "inferred from code", which are listed as questions, never as rules. Each statement about the architecture is marked
   documented or inferred.
 - "Who to ask about what" states its window, excludes merges, bots and the mass
   changes it names, gives each person's latest change, puts `CODEOWNERS` first

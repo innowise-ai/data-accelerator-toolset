@@ -16,12 +16,12 @@ list.
 
 ```bash
 # commits per person in the window, merge commits excluded
-git shortlog -sn --no-merges --since='6 months ago' HEAD -- <module path>
+git shortlog -sn --no-merges --since='6 months ago' origin/<default> -- <module path>
 # each person's latest change in the window (log is newest first)
-git log --no-merges --since='6 months ago' --format='%an|%ad' --date=short -- <module path> \
+git log origin/<default> --no-merges --since='6 months ago' --format='%an|%ad' --date=short -- <module path> \
   | awk -F'|' '!seen[$1]++'
 # who started the module, often the one who knows why it is shaped this way
-git log --reverse --no-merges --format='%ad %an' --date=short -- <module path> | head -3
+git log origin/<default> --reverse --no-merges --format='%ad %an' --date=short -- <module path> | head -3
 ```
 
 Then correct for what the counts get wrong, and say in the section which
@@ -38,11 +38,12 @@ corrections were made:
 - **Mass changes.** One commit that reformats, renames or moves a whole module
   makes its author look like the module's expert. If the repository has
   `.git-blame-ignore-revs`, leave out the commits it lists. Otherwise look at the
-  largest commits in the window (`git log --no-merges --since='6 months ago'
-  --shortstat --format='%h %an %s' -- <module path>`) and leave out those that only
-  reformat, rename or move, naming them.
+  largest commits in the window (`git log origin/<default> --no-merges
+  --since='6 months ago' --shortstat --format='%H %an %s' -- <module path>`) and
+  leave out those that only reformat, rename or move, naming them by their full
+  hash, which the hotspot ranking in a takeover needs too.
 - **One person, several identities.** People commit under more than one name or
-  address. `git shortlog -sne HEAD` shows the addresses so the identities can be
+  address. `git shortlog -sne origin/<default>` shows the addresses so the identities can be
   merged, and `.mailmap` may already merge them. Use the addresses to merge, and
   never copy them into the guide.
 - **People who have left.** History cannot tell who is still on the project. Give

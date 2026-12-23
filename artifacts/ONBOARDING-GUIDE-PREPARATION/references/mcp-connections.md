@@ -85,7 +85,8 @@ a found source with that question, and is not queried.
 
 An index is as current as its last build. Where it reports the commit it indexed,
 compare that with the commit the guide describes and say in the guide how far behind it
-is. Check two or three of its answers against `git grep` before relying on it, and
+is. Check two or three of its answers against `git grep <pattern> origin/<default>`
+before relying on it (without the ref, `git grep` searches the checkout), and
 cite it in the guide as "via the code index, checked against grep". Where the two
 disagree, report both. For whether a unit is used at all, a reference found by
 either rules it out as an unused-code candidate. For other answers, give the grep
