@@ -9,11 +9,14 @@ A Delta table is a set of Parquet files plus a transaction log that says which
 files make up each version. Every write adds files, and an update or delete
 marks old ones as removed without deleting them. Left alone, a table collects
 small files that slow every read and removed files that cost storage. The
-maintenance commands fix this, but they are not equal: `OPTIMIZE` and a change
-of clustering only rewrite files and can be repeated, while `VACUUM` deletes
-files for good, and with them the versions that time travel, streaming readers
-and running jobs still need. Most of this skill is about doing the first kind
-freely and the second kind only after working out who still reads old versions.
+maintenance commands fix this, but they are not equal. `OPTIMIZE` only
+rewrites files and can be repeated. Two things cannot be taken back: `VACUUM`
+deletes files for good, and with them the versions that time travel, streaming
+readers and running jobs still need, and enabling liquid clustering upgrades the
+table protocol for good, shutting out engines that do not support it. Most of
+this skill is about when `OPTIMIZE` is worth running, and what has to be
+established before the irreversible steps: who still reads old versions, and
+which engines read and write the table.
 
 **Names.** Databricks Delta and open-source Delta Lake share the commands but
 not the defaults or every feature. Databricks writes some things automatically
@@ -89,10 +92,15 @@ Fix them in this order, because each step is cheaper than the next:
    problem instead of repairing it. A streaming trigger interval that is longer
    than the freshness anyone needs does the same.
 2. **Optimized writes** (`delta.autoOptimize.optimizeWrite`) shuffle data before
-   the write so each partition gets fewer, larger files. On Databricks they are
-   always on for `MERGE`, `UPDATE` and `DELETE`, and for `CREATE TABLE AS` and
-   `INSERT` on SQL warehouses. In open-source Delta (3.1 and later) they are off
-   by default. The shuffle costs time on every write, which is worth it for
+   the write so each partition gets fewer, larger files. On Databricks, when
+   neither the table property nor the session setting is set, they are on by
+   default only on partitioned tables, for `MERGE` and for `UPDATE` and
+   `DELETE` with subqueries; outside SQL warehouses, `UPDATE` and `DELETE` on
+   an unpartitioned table do not use them. They are also on for
+   `CREATE TABLE AS` and `INSERT` on SQL warehouses. So an unpartitioned table
+   written from a job cluster usually writes without them: check the property
+   before ruling this step out. In open-source Delta (3.1 and later) they are
+   off by default. The shuffle costs time on every write, which is worth it for
    partitioned tables and streaming writes and not for one large batch.
 3. **Auto compaction** (`delta.autoOptimize.autoCompact`) compacts small files
    right after a write succeeds, synchronously on the cluster that wrote. Set it
@@ -130,16 +138,19 @@ filter matches few files.
 | Incremental | Yes: plain `OPTIMIZE` reclusters only what needs it | No: repeated runs rewrite the same files | Not applicable |
 | High-cardinality columns | Fine | Fine | Wrong: one tiny directory per value |
 | Combines with | Neither of the others | Partitioning (not on a partition column) | Z-ORDER |
-| Availability | Databricks Runtime 15.4 LTS and later; Delta Lake 3.1 and later | All | All |
+| Availability | Databricks Runtime 15.4 LTS and later; Delta Lake 3.2 and later (3.1 preview) | All | All |
 
 **For a new table, use liquid clustering.** Databricks recommends it over
 partitioning and Z-ORDER for all new tables, and its two advantages decide most
 cases: keys can change when queries change, and maintenance is incremental. On
-Databricks, writes to a clustered table are clustered as they happen once a
-write is large enough (from 64 MB with one key on a managed table; more on
-external tables and with more keys); smaller writes are clustered by the next
-`OPTIMIZE`. Open-source Delta clusters only at `OPTIMIZE`, so there a clustered
-table still needs scheduled `OPTIMIZE`.
+Databricks, a write to a clustered table is clustered as it happens only when it
+is large enough: the threshold is 16 times the table's target file size,
+whatever the number of keys. That is 1 GB for a Unity Catalog managed table
+under 640 GB and 4 GB for other Delta tables under 2.56 TB. Smaller writes,
+which includes most incremental batches, are clustered only by the next
+`OPTIMIZE`, so a clustered table still needs `OPTIMIZE`, from predictive
+optimization or a scheduled job. Open-source Delta clusters only at
+`OPTIMIZE`.
 
 **Choose clustering keys from the filters queries actually use**, starting with
 the most frequent. Of two correlated columns, such as an order date and an
@@ -157,24 +168,30 @@ Delta Lake 3.3 and later), which costs about as much as rewriting the table.
 `CLUSTER BY NONE` stops clustering without rewriting anything.
 
 **Enabling clustering on an existing table** works with `ALTER TABLE ...
-CLUSTER BY` only if the table is not partitioned, and followed by
-`OPTIMIZE FULL` to recluster what is already there. A partitioned table refuses
-it. Databricks Runtime 18.1 and later can convert in place with `ALTER TABLE
-... REPLACE PARTITIONED BY WITH CLUSTER BY`; elsewhere, create a clustered copy
-with `CREATE TABLE ... CLUSTER BY ... AS SELECT` and switch readers to it.
+CLUSTER BY` only if the table is not partitioned (in open-source Delta, from
+3.3), and followed by `OPTIMIZE FULL` to recluster what is already there. A
+partitioned table refuses it. Databricks Runtime 18.1 and later can convert in
+place with `ALTER TABLE ... REPLACE PARTITIONED BY WITH CLUSTER BY`; elsewhere,
+create a clustered copy with `CREATE TABLE ... CLUSTER BY ... AS SELECT`
+(open-source Delta 3.3 and later) and switch readers to it.
 
-**Clustering upgrades the table protocol** (writer version 7 with the
-clustering and domain metadata features; Databricks documents reader version 3
-as well). This upgrade cannot be undone: clustering is not among the features
-`DROP FEATURE` can remove, and engines that do not support those features can
-no longer write the table. Check other writers before enabling it. Deletion
-vectors differ: they can be dropped later, at a cost (see below).
+**Clustering upgrades the table protocol**, and the upgrade cannot be undone:
+clustering is not among the features `DROP FEATURE` can remove. On Databricks a
+clustered table uses reader version 3 and writer version 7, and clients that do
+not support those protocols cannot read it, so readers are at risk as well as
+writers: an external engine or an older connector that reads the files directly
+is cut off for good. In open-source Delta the clustering and domain metadata
+features are writer features only (writer version 7, reader version 1), so
+there it is the other writers that must support them. List every engine that
+reads or writes the table before enabling clustering. Deletion vectors differ:
+they can be dropped later, at a cost (see below).
 
 **Keep Z-ORDER for tables that already use it** and cannot move yet, including
 partitioned tables on runtimes without the in-place conversion. It cannot be
 used on a partition column, or on a clustered table at all. Because it is not
 incremental, run it over a `WHERE` on recent partitions, not the whole table
-each time. Predictive optimization does not run it.
+each time. Predictive optimization does not run it and leaves Z-ordered files
+alone, so the Z-ORDER job stays yours.
 
 **Partition only large tables, on a low-cardinality column.** Databricks advises
 no partitioning under 1 TB, and liquid clustering rather than partitions up to
@@ -209,21 +226,35 @@ different half of an old version:
 | `delta.deletedFileRetentionDuration` | 7 days | Data files no longer referenced | `VACUUM` |
 | `delta.logRetentionDuration` | 30 days | Transaction log entries | Automatically, at checkpoints |
 
-Time travel to a version needs both its log entries and its data files, so the
-window is the shorter of the two, counted from when files were removed. A table
-on default settings that `VACUUM` runs on can travel back 7 days, not 30. Set
-the data file retention to the longest of: the oldest version anyone may need
-to restore, the furthest a streaming reader can fall behind, and the longest
-running job or query on the table, plus a margin. Set the log retention to at
-least that. Databricks Runtime 18.0 and later requires the log retention to be
-at least the data file retention; open-source Delta does not check it.
+Time travel to a version needs both its log entries and its data files. On
+Databricks Runtime 18.0 and later, on Unity Catalog managed tables from
+Databricks Runtime 12.2 LTS, and in Delta Lake 4.1 and later, a time travel
+query to a version older than `delta.deletedFileRetentionDuration` is refused
+whether or not `VACUUM` has run, so on default settings the window is 7 days,
+not 30. On older versions the window is the shorter of the two, counted from
+when files were removed, and on default settings it shrinks to 7 days once
+`VACUUM` runs. Set the data file retention to the longest of: the oldest
+version anyone may need to restore, the furthest a streaming reader can fall
+behind, and the longest running job or query on the table, plus a margin. Set
+the log retention to at least that. Databricks Runtime 18.0 and later and Delta
+Lake 4.1 and later refuse a log retention shorter than the data file retention;
+older open-source Delta does not check it. Change both in one
+`ALTER TABLE <table> SET TBLPROPERTIES (...)`, so the check sees the pair you
+intend rather than the new value against the old one.
 
-Set the retention on the table, not in the command. A table property applies to
-every `VACUUM`, including predictive optimization's and a colleague's run from a
-notebook; a `RETAIN` clause applies to one command. While the safety check
+Set the retention on the table, not in the command. On Databricks Runtime 18.0
+and later, on Unity Catalog managed tables from Databricks Runtime 12.2 LTS, and
+in Delta Lake 4.1 and later, `VACUUM` ignores a `RETAIN` clause unless it is
+0 hours and deletes by `delta.deletedFileRetentionDuration` alone: `VACUUM
+<table> RETAIN 720 HOURS` on a table left at the default still deletes what is
+older than 7 days, not 30. To keep more, raise the property. `RETAIN 0 HOURS`
+is the one value still applied, and it deletes every file the current version
+does not use; never run it on a table anything still reads. On older versions a
+`RETAIN` clause applies to that one command, and while the safety check
 `spark.databricks.delta.retentionDurationCheck.enabled` is on, a `RETAIN`
-shorter than the table's retention property is refused. Do not turn the check
-off to get past that. The Delta Lake documentation is explicit about why: "If
+shorter than the table's retention property is refused. Either way, only the
+property governs every `VACUUM`, including predictive optimization's and a
+colleague's run from a notebook. Do not turn the check off to get past it. The Delta Lake documentation is explicit about why: "If
 VACUUM cleans up active files, concurrent readers can fail or, worse, tables can
 be corrupted." A short retention can also delete files that a running write has
 written but not yet committed, which loses that write. Databricks recommends at
@@ -234,9 +265,16 @@ period, and on a table rewritten often by `MERGE` or `OPTIMIZE` that can be
 several times the live size. That is the trade-off to state when choosing the
 number, not a reason to drop below what readers need.
 
-**Preview before deleting.** `VACUUM <table> DRY RUN` lists the files that
-would be deleted, without deleting them. Run it, count the files and their
-size, and compare with what you expect.
+**Preview before deleting.** `VACUUM <table> DRY RUN` lists files that would be
+deleted, without deleting them, but it is not a full measure. On Databricks it
+returns at most 1000 files, so 1000 rows means at least 1000. In open-source
+Delta it returns every path but no sizes; the count and byte total appear only
+in the driver log line that reports the files safe to delete. Take the volume
+from elsewhere: the removed-file counts and bytes in the `DESCRIBE HISTORY`
+operation metrics of the writes older than the retention period, or a listing
+of the table's storage compared with the live file count and size from
+`DESCRIBE DETAIL`. Compare that with what you expect before running it for
+real.
 
 **FULL and LITE.** `VACUUM` defaults to `FULL`, which lists the table's whole
 directory and deletes every file Delta does not track that is older than the
@@ -292,12 +330,15 @@ request:
 
 1. `DELETE` the rows, with a `WHERE` that matches exactly them. Check the count
    in the operation metrics.
-2. If deletion vectors are enabled, `REORG TABLE <table> APPLY (PURGE)`. It
-   rewrites only the files that carry soft-deleted rows and commits a new
-   version. The old files are now unreferenced, but time travel still reaches
-   them.
-3. `VACUUM` once the retention period has passed since step 2. Only then are the
-   files gone.
+2. If `DESCRIBE DETAIL` lists the `deletionVectors` or `columnMapping` table
+   feature, `REORG TABLE <table> APPLY (PURGE)`. Decide from the feature, not
+   from `delta.enableDeletionVectors`: vectors written before the property was
+   set to `false` still hide rows that are in the current files, and so does
+   the data of a column dropped under column mapping. It rewrites only the
+   files that carry soft-deleted data and commits a new version. The old files
+   are now unreferenced, but time travel still reaches them.
+3. `VACUUM` once the retention period has passed since step 2, or since step 1
+   when step 2 was not needed. Only then are the files gone.
 
 The time to completion is therefore the retention period, which is why it
 belongs in the erasure process and not only in a cost discussion. Shortening
@@ -318,14 +359,17 @@ OPTIMIZATION` changes it, which needs ownership or the `MANAGE` privilege.
 
 Where it is on:
 
-- **Do not schedule the same work alongside it.** Databricks recommends
-  disabling scheduled `OPTIMIZE` jobs on tables it manages; running both pays
-  twice and can conflict.
+- **Do not schedule the same work alongside it**, except for Z-ORDER below.
+  Databricks recommends disabling scheduled `OPTIMIZE` jobs on tables it
+  manages; running both pays twice and can conflict.
 - **Retention still comes from the table.** Its `VACUUM` honours
   `delta.deletedFileRetentionDuration`, so the retention decision above is
   still yours.
-- **It does not run Z-ORDER.** A Z-ordered table it manages is compacted but
-  not reordered; move such tables to liquid clustering.
+- **It skips Z-ordered files.** It does not run `ZORDER`, and on a table that
+  uses Z-order it ignores the Z-ordered files instead of compacting them. Keep
+  the table's own `OPTIMIZE ... ZORDER BY` job until the table moves to liquid
+  clustering, with the Z-order columns as clustering keys, and drop the job
+  only then.
 - **See what it did** in the system table
   `system.storage.predictive_optimization_operations_history`, before blaming
   it for a cost or a conflict.
@@ -375,7 +419,8 @@ clustering upgrades the protocol, which cannot be undone; enabling deletion
 vectors upgrades it until a `DROP FEATURE` rewrites the affected files;
 `TRUNCATE HISTORY` and `VACUUM` delete old versions for good. For `VACUUM`,
 state the retention in force, the oldest version that will remain readable,
-and the `DRY RUN` count. Run maintenance in a development or test copy first
+and how many files and bytes it will delete, with where that number came from
+(a `DRY RUN` that returned 1000 rows is a lower bound). Run maintenance in a development or test copy first
 where one exists.
 
 The privileges these commands need are not all documented. In Unity Catalog,
