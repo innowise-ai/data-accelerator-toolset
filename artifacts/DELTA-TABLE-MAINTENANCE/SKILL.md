@@ -420,8 +420,8 @@ vectors upgrades it until a `DROP FEATURE` rewrites the affected files;
 `TRUNCATE HISTORY` and `VACUUM` delete old versions for good. For `VACUUM`,
 state the retention in force, the oldest version that will remain readable,
 and how many files and bytes it will delete, with where that number came from
-(a `DRY RUN` that returned 1000 rows is a lower bound). Run maintenance in a development or test copy first
-where one exists.
+(a `DRY RUN` that returned 1000 rows is a lower bound). Run maintenance in a
+development or test copy first where one exists.
 
 The privileges these commands need are not all documented. In Unity Catalog,
 setting table properties needs `MODIFY`, changing predictive optimization needs
