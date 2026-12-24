@@ -49,31 +49,41 @@ and rank by that count times the file's length in lines:
 cd "$(git rev-parse --show-toplevel)"   # log prints paths from the root
 ref=origin/main                          # origin/<default>, see the survey
 skip=$(git show "$ref:./.git-blame-ignore-revs" 2>/dev/null | grep -oE '^[0-9a-f]{40}' | tr '\n' ' ')
-git -c core.quotePath=false log "$ref" --no-merges --since='12 months ago' --name-only --format='@%H' \
+git -c core.quotePath=false log "$ref" --no-merges --since='12 months ago' --name-status -M --format='@%H' \
     -- . ':!*.lock' ':!*package-lock.json' ':!*pnpm-lock.yaml' ':!*go.sum' ':!*CHANGELOG*' \
-  | awk -v skip="$skip" 'BEGIN { n = split(skip, s, " "); for (i = 1; i <= n; i++) ig[s[i]] = 1 }
+  | awk -F'\t' -v skip="$skip" '
+      FILENAME != "-" { text[$0] = 1; next }        # text files at $ref
+      BEGIN { n = split(skip, s, " "); for (i = 1; i <= n; i++) ig[s[i]] = 1 }
       /^@/ { c = substr($0, 2); next }
-      NF && !(c in ig)' \
-  | sort | uniq -c | sort -rn | head -200 \
-  | while read -r n f; do
-      l=$(git show "$ref:./$f" 2>/dev/null | wc -l)
-      [ "$l" -gt 0 ] && printf '%s\t%s\t%s\t%s\n' "$((n * l))" "$n" "$l" "$f"
+      NF < 2 { next }
+      { p = $NF; if (p in now) p = now[p]           # newest first: the path as it is now
+        if ($1 ~ /^R/) now[$2] = p                  # older changes count under the new path
+        if (!(c in ig)) cnt[p]++ }
+      END { for (p in cnt) if (p in text) print cnt[p] "\t" p }' \
+      <(git -c core.quotePath=false grep -I --name-only -e '' "$ref" | sed "s|^$ref:||") - \
+  | sort -rn | head -200 \
+  | while IFS="$(printf '\t')" read -r n f; do
+      l=$(git show "$ref:./$f" | wc -l)
+      printf '%s\t%s\t%s\t%s\n' "$((n * l))" "$n" "$l" "$f"
     done \
   | sort -rn | head -20
 ```
 
-The columns are the score, the change count, the lines and the path; files deleted
-since are dropped. Only the 200 most-changed files are sized, which keeps the
+The columns are the score, the change count, the lines and the path. Only text
+files that exist at `$ref` are ranked: `git grep -I` leaves out binaries, whose
+newline bytes would otherwise count as lines, and files deleted since drop out.
+A moved or renamed file keeps its history (`-M`), its earlier changes counted
+under its current path. Only the 200 most-changed files are sized, which keeps the
 command fast on a large repository: a file that rarely changes is not a hotspot
 however long it is. Lockfiles and changelogs are left out by the pathspecs at the
 end; add the project's generated paths the same way (`':!dist/*'`). Commits listed
-in `.git-blame-ignore-revs` at `$ref` are dropped; add the full 40-character
+in `.git-blame-ignore-revs` at `$ref` are not counted; add the full 40-character
 hashes of other mass changes, such as a reformat or a move found while building
 [who to ask](who-to-ask.md), to `skip`, and name them in the guide. A short hash
-matches nothing and leaves the commit counted. `core.quotePath=false` keeps
-non-ASCII file names unquoted, so they are sized rather than dropped, and the
-`./` in `"$ref:./<path>"` keeps Git Bash on Windows from rewriting a path that
-starts with a dot.
+matches nothing and leaves the commit counted; a skipped move still carries the
+history over. `core.quotePath=false` keeps non-ASCII file names unquoted, so they
+are sized rather than dropped, and the `./` in `"$ref:./<path>"` keeps Git Bash on
+Windows from rewriting a path that starts with a dot.
 
 Report the top ten or so as hotspots, with the score, both numbers and the window.
 A hotspot is a place to read first and to ask about, not a verdict on the code.
@@ -118,12 +128,12 @@ into the table like anyone else.
 
 ## Rules found only in code
 
-The ordinary guide states that a rule exists only in code and stops there. In a
+The ordinary guide labels a rule found only in code and stops there. In a
 takeover that is not enough, because the code is often the only record left and
 the reader will be asked about it in the first week. So list them: hardcoded
 dates, ids, account or status filters, thresholds and special cases. Write each
 as "inferred from code: `<path>:<line>` — <what it does>; intended rule not
-documented". Those in the hotspots are the same for every newcomer and go into the
+documented", the label the knowledge base uses for any rule found only in code. Those in the hotspots are the same for every newcomer and go into the
 knowledge base, in its gaps and its "Taking over" section. Those on this reader's
 first-task path, outside the hotspots, go into the reader's start: the knowledge
 base does not change with the reader, and the next newcomer would read one

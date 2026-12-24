@@ -92,8 +92,9 @@ Do not read a business rule out of the code and present it as the rule. The code
 shows what is computed; it cannot show whether that is what was intended. A
 newcomer told that "active means a login in the last 30 days" will defend it in
 review, even where that line is the bug. Where a rule exists only in code, write
-"only in code: `<path>`; the intended rule is not documented" and add it to the
-gaps. Where nothing is documented, one line says so.
+"inferred from code: `<path>:<line>` — <what it does>; intended rule not
+documented" and add it to the gaps. A takeover uses the same label (see [Rules
+found only in code](legacy-takeover.md#rules-found-only-in-code)). Where nothing is documented, one line says so.
 
 ## How it got here
 
@@ -164,7 +165,7 @@ Window, and what was left out (merges, bots, named mass changes).
 
 ## Business rules
 Documented rules, each linked with a one-line summary; rules found only in code
-marked as such; or one line saying none are documented.
+labelled "inferred from code"; or one line saying none are documented.
 
 ## How it got here
 Five to ten dated milestones that explain the current state, each with its

@@ -143,15 +143,21 @@ access, so the plan is what limits it, not the browser.
 Survey each repository the person named, starting with the one the first task
 lands in. A guide built from a clone a month behind describes a project that no
 longer exists, and the clone is the person's, so it is read without being changed.
-Run `git fetch`, which only updates the remote-tracking branches, then survey the
-default branch as `origin/<default>`. Ask the remote which branch that is with
+Run `git fetch origin`, which only updates the remote-tracking branches; a bare
+`git fetch` fetches the current branch's upstream remote, which may not be
+`origin`. If the fetch fails, say so in the guide and do not present the lag as
+current. Then survey the default branch as `origin/<default>`. Ask the remote which branch that is with
 `git ls-remote --symref origin HEAD` (the first line reads `ref:
 refs/heads/<default>`): it changes nothing in the clone, while the clone's own
 `origin/HEAD` may be unset or still name a branch the remote has since renamed.
 The commands in this skill and its references name `origin/<default>` where they
 read history; any `git log`, `git shortlog` or `git grep` without a ref reads the
-stale checkout, so add `origin/<default>` to it (`git show
-origin/<default>:<path>` for a single file). After a fetch, `HEAD` and the local
+stale checkout, so add `origin/<default>` to it. The same holds for reading
+files: list them with `git ls-tree -r --name-only origin/<default>`, read one with
+`git show origin/<default>:<path>` and search with `git grep <pattern>
+origin/<default>`, not with file tools, `ls` or `rg` on the working files, which
+show the checkout. Only when the lag is 0 and `git status --porcelain` prints
+nothing are the working files the surveyed commit. After a fetch, `HEAD` and the local
 branches are still where they were, and `git status -sb` shows a lag only for the
 checked-out branch and only if it has an upstream, so an empty answer there means
 nothing. Never pull, check out, reset or stash in the person's clone. Report the

@@ -66,7 +66,10 @@ the team changed is common, and worth reporting as a gap. So is a module covered
 catch-all rule, such as `*` assigned to a few teams: for that module it names no
 one, so it does not come first; report it as a gap and let the history lead its
 row. A more specific rule later in the file still comes first for the paths it
-matches, because the last matching pattern wins. A shallow clone has
+matches, because the last matching pattern wins. On GitLab, a file split into
+`[Section]` headings applies that rule within each section, and a path matched in
+several sections has the owners of each: keep every section's owners, and call a
+module catch-all-only only if no section has a more specific rule for it. A shallow clone has
 almost no history to count (`git rev-parse --is-shallow-repository` prints
 `true`); say so rather than ranking the few commits it holds.
 
