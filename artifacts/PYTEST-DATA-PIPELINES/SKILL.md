@@ -158,7 +158,7 @@ lines:
 
 ```python
 def test_no_import_errors():
-    dagbag = DagBag(dag_folder="dags", include_examples=False)
+    dagbag = DagBag(dag_folder="dags")
     assert dagbag.import_errors == {}
 ```
 
@@ -166,11 +166,15 @@ A DAG file with a syntax error, a bad import, or a typo'd `pendulum.datetime(yea
 does not appear in the UI at all. Nothing runs, nothing alerts, and the pipeline is
 simply absent. This test turns that silence into a red build.
 
+Run it with `AIRFLOW__CORE__LOAD_EXAMPLES=False` so the bag holds only the
+repository's DAGs. Passing `include_examples=False` to `DagBag` does the same up
+to 3.2, but 3.3 removed the argument and raises `TypeError` on it.
+
 Worth adding alongside it:
 
 ```python
 def test_dags_have_owner_and_tags():
-    dagbag = DagBag(dag_folder="dags", include_examples=False)
+    dagbag = DagBag(dag_folder="dags")
     for dag_id, dag in dagbag.dags.items():
         assert dag.default_args.get("owner"), f"{dag_id} has no owner"
         assert dag.tags, f"{dag_id} has no tags"

@@ -74,15 +74,21 @@ config source returned nothing produces no DAGs and no error, and so does a
 policy that skips a DAG. Assert the DAG ids you expect as well:
 
 ```python
+import os
+
 import pytest
-from airflow.models import DagBag
+
+# DagBag takes no include_examples from 3.3 on; the setting works on every version.
+os.environ["AIRFLOW__CORE__LOAD_EXAMPLES"] = "False"
+
+from airflow.models import DagBag  # noqa: E402
 
 EXPECTED_DAG_IDS = {"orders_daily", "customers_daily"}
 
 
 @pytest.fixture(scope="session")
 def dagbag():
-    return DagBag(dag_folder="dags", include_examples=False)
+    return DagBag(dag_folder="dags")
 
 
 def test_no_import_errors(dagbag):
@@ -140,9 +146,23 @@ roots = [Path(p) for p in json.loads(own_code)]
 
 
 def is_own(module):
-    paths = [getattr(module, "__file__", None), *getattr(module, "__path__", [])]
+    # `or []`: some modules answer every attribute, `__path__` included, with None.
+    paths = [getattr(module, "__file__", None), *(getattr(module, "__path__", None) or [])]
     return any(p and any(r == Path(p).resolve() or r in Path(p).resolve().parents
                          for r in roots) for p in paths)
+
+
+def schedule_of(dag):
+    timetable = dag.timetable
+    # Older timetables have serialize(). The task-SDK ones (3.2 and later) do not, but most
+    # have a repr with their arguments; object's own repr is only a memory address.
+    if hasattr(timetable, "serialize"):
+        detail = timetable.serialize()
+    elif type(timetable).__repr__ is not object.__repr__:
+        detail = repr(timetable)
+    else:
+        detail = None
+    return [type(timetable).__name__, detail]
 
 
 def refuse_read(*args, **kwargs):
@@ -157,18 +177,23 @@ if refuse == "1":
             pass
 
 if warm == "1":  # pay the libraries' one-time import cost, then run the repository's code again
-    DagBag(dag_folder=dags_folder, include_examples=False)
+    DagBag(dag_folder=dags_folder)
     for name in [n for n, m in list(sys.modules.items()) if is_own(m)]:
         del sys.modules[name]
 
-bag = DagBag(dag_folder=dags_folder, include_examples=False)
+bag = DagBag(dag_folder=dags_folder)
 with open(out, "w") as f:
     json.dump({
         "import_errors": bag.import_errors,
         "dags": {
             dag_id: {
                 "start_date": str(dag.start_date),
-                "task_start_dates": {t.task_id: str(t.start_date) for t in dag.tasks},
+                "schedule": schedule_of(dag),
+                "tasks": {
+                    t.task_id: [str(t.start_date), sorted(t.upstream_task_ids),
+                                str(t.trigger_rule)]
+                    for t in dag.tasks
+                },
             }
             for dag_id, dag in bag.dags.items()
         },
@@ -208,11 +233,14 @@ is to read the value inside the task, or in a template (`{{ var.value.x }}`),
 which renders at run time. Most hooks resolve their connection when they
 connect, not when they are built, so constructing one at module level is cheap.
 A query or a bucket listing at module level is the same problem as a variable
-read, but this test refuses only `Variable.get` and does not see it. Where the
-CI runner allows it, run the import tests with no outbound network as well
-(pytest-socket's `--disable-socket`, for example), which fails HTTP calls,
-queries and bucket listings at import time. Without that run, those lookups are
-not covered.
+read, but this test refuses only `Variable.get` and does not see it. Run the
+import tests a second time with the network cut off at the operating system or
+container level, for example in the deployment's image with
+`docker run --network none`, so that HTTP calls, queries and bucket listings at
+import time fail. A pytest plugin such as pytest-socket is not enough: it
+replaces `socket.socket` in the pytest process only, so it does not reach the
+parsing subprocess, and database drivers written in C, such as libpq, open
+their own sockets. Without the cut-off run, those lookups are not covered.
 
 ### Parse time
 
@@ -258,10 +286,13 @@ def test_parse_is_deterministic():
     first, second = parse_dags()["dags"], parse_dags()["dags"]
     assert first.keys() == second.keys()
     for dag_id, dag in first.items():
-        assert dag == second[dag_id], dag_id  # start dates of the DAG and of every task
+        assert dag == second[dag_id], dag_id
 ```
 
-The test compares each task's `start_date` as well as the DAG's. On 2.x a
+For each DAG the parse records its `start_date` and schedule, and for each task
+its `start_date`, upstream tasks and trigger rule, so a factory that chains
+tasks in the iteration order of a set, which can change between processes,
+fails the test as well. The task's `start_date` is there because on 2.x a
 datetime given as `start_date` in `default_args`, where
 [airflow-dag-structure](../AIRFLOW-DAG-STRUCTURE/SKILL.md) puts it, only sets
 the DAG's timezone; `dag.start_date` stays `None` on both parses, and only the
@@ -271,7 +302,7 @@ In one process, a `now()` in a helper module would run once and give both
 parses the same value. The two parses are moments apart, so the test also
 cannot see a value that changes more slowly. A structure read from a bucket
 listing or a table changes only when the source does; neither this test nor
-the parse-time lookup test catches it, only the run with no outbound network
+the parse-time lookup test catches it, only the run with the network cut off
 described above. `days_ago(1)` returns midnight, so two parses on the same day
 agree. `days_ago` is removed in 3.x, and its replacement must be a fixed date
 anyway.
@@ -354,10 +385,18 @@ passes a callable only the context keys that exist, so a TaskFlow task or a
 data_interval_end)` raises `TypeError` on such a run, while a test that passes
 `None` stays green. Declare both with a default,
 `data_interval_start=None, data_interval_end=None`, and handle the case where
-they are missing. The test passes the values itself and can
+they are missing.
+
+An interval can also be empty. On 3.x a cron `schedule` uses
+`CronTriggerTimetable` by default (`[scheduler] create_cron_data_intervals =
+False`; 2.x defaults to `True`), and its runs have `data_interval_start ==
+data_interval_end`. A `start <= created_at < end` filter then returns no rows on
+every scheduled run, while a test with a one-day window stays green. A DAG that
+selects its data by the interval needs `CronDataIntervalTimetable`, either set
+on the DAG or through that setting. The test passes the values itself and can
 try the cases that break window logic: the last day of a month, a
-daylight-saving change in a local timezone, a window with no rows, and on 3.x
-an interval of `None`.
+daylight-saving change in a local timezone, a window with no rows, and on 3.x a
+zero-length interval and an interval of `None`.
 
 **Call the function under the TaskFlow decorator, not the task.** Calling a
 `@task` function creates a task in a DAG; `.function` is the undecorated
@@ -406,31 +445,70 @@ and the comparison operators the query receives instead.
 `dag.test()` runs one DAG run in the test process: tasks execute in dependency
 order with their real operators, templates are rendered, and XComs pass from
 task to task. No scheduler is involved, and by default no executor. It needs a
-metadata database (SQLite after `airflow db migrate` is enough, except on
-3.1.0, below; `db init` before 2.7), and it takes connections and variables
+metadata database of its own: a throwaway SQLite file after `airflow db migrate`
+is enough (`db init` before 2.7; on 3.1.0 see below), pointed to by
+`AIRFLOW__DATABASE__SQL_ALCHEMY_CONN` in the test job. Never a shared one:
+`dag.test()` and `airflow dags test` delete a run that already exists for the
+same date, with its task instances, and create a new one in its place, so a
+failed run's history is gone and a `success` stands where it was. It takes
+connections and variables
 from local files, which is how it is pointed at non-production targets:
 
 ```python
+import os
+import re
+
+import pendulum
+
+# A task in a TaskGroup has the group's id as a prefix: "notify.notify_partner".
+NOT_RUN = r"(.*\.)?(notify_partner|publish_.*)"
+
+
 @pytest.mark.integration
 def test_orders_daily_runs_end_to_end(dagbag):
-    run = dagbag.dags["orders_daily"].test(
+    leaked = [k for k in os.environ if k.startswith(("AIRFLOW_CONN_", "AIRFLOW_VAR_"))]
+    assert not leaked, f"environment values could override the fixture files: {leaked}"
+    dag = dagbag.dags["orders_daily"]
+    assert {t for t in dag.task_ids if re.fullmatch(NOT_RUN, t)} == {
+        "notify.notify_partner", "publish_orders",
+    }
+    run = dag.test(
         logical_date=pendulum.datetime(2024, 3, 31, tz="UTC"),  # 2.x: execution_date=
         conn_file_path="tests/fixtures/connections.yaml",
         variable_file_path="tests/fixtures/variables.yaml",
-        mark_success_pattern=r"notify_partner|publish_.*",
+        mark_success_pattern=NOT_RUN,
     )
+    states = {ti.task_id: ti.state for ti in run.get_task_instances()}
     assert run.state == "success"
+    assert all(state in ("success", "skipped") for state in states.values()), states
 ```
 
-The example needs 2.7 or later, where `dag.test()` returns the `DagRun` (on
-2.6 it returns nothing), and on 3.x, 3.0.2 or later: in 3.0.0 and 3.0.1 the
-`airflow.sdk` `DAG` class has no `test()` method.
+The example needs 2.10 or later, for `mark_success_pattern`, and on 3.x,
+3.0.2 or later: in 3.0.0 and 3.0.1 the `airflow.sdk` `DAG` class has no
+`test()` method. On 2.7 to 2.9, `dag.test()` has no such argument, so tasks
+that must not run have to be kept out some other way, for example by testing a
+copy of the DAG with those tasks removed (`dag.partial_subset`). Dropping the
+argument to make the call work runs them for real.
 
-`mark_success_pattern` (2.10 and later) marks the matching tasks successful
-without running them.
-Use it for tasks whose effect cannot be undone or reaches outside the test
-targets (a partner notification, a publish to a production share), so the rest
-of the run can still be proved. From 3.1.1, when the DAG has no version in the
+`run.state == "success"` alone is not enough: the run's state follows its leaf
+tasks, so with `load >> cleanup` and `cleanup` on `all_done`, a failed `load`
+still gives a successful run. Hence the check over every task instance.
+
+`mark_success_pattern` marks the tasks whose whole `task_id` matches it
+successful without running them. Use it for tasks whose effect cannot be undone
+or reaches outside the test targets (a partner notification, a publish to a
+production share), so the rest of the run can still be proved. The match is
+against the full id, including any `TaskGroup` prefix, so a pattern written for
+`notify_partner` lets `notify.notify_partner` run for real. The test above
+therefore asserts which task ids the pattern matches before the run.
+
+The fixture files do not always win. On 3.0 and 3.1 (seen on 3.0.6 to
+3.1.8), an `AIRFLOW_CONN_<ID>` or `AIRFLOW_VAR_<KEY>` in the environment takes
+precedence over `conn_file_path` and `variable_file_path`, so a test process
+that carries production values runs against production. The test refuses to
+start when such variables are set.
+
+From 3.1.1, when the DAG has no version in the
 test database yet, `dag.test()` also syncs the configured DAG bundles into it,
 so point the default bundle, or `[core] dags_folder`, at the repository's DAG
 folder. On 3.1.0 it does not, and creating the run fails with "the dag is not
@@ -438,12 +516,13 @@ serialized" until the DAG is serialized into the test database first, for
 example with `airflow dags reserialize`.
 
 The command-line equivalents are useful while writing the DAG:
-`airflow dags test <dag_id> <date>` runs the whole DAG the same way;
+`airflow dags test <dag_id> <date>` runs the whole DAG the same way, and
+replaces an existing run for that date the same way;
 `airflow tasks test <dag_id> <task_id> <date>` runs one task without checking
 its dependencies. Up to 3.0.1 it does not record the task's state. From 3.0.2,
 when a run already exists for that date, it reuses the run and writes the
-task's state to it, so against a shared metadata database it overwrites the
-state of a past run: use a test database, or a date with no run.
+task's state to it. All three commands therefore belong on the throwaway
+metadata database, never on one a deployment uses.
 `airflow tasks render <dag_id> <task_id> <date>` prints the task's rendered
 templates, the quickest way to see the SQL a templated task would run for a
 given interval.
@@ -482,7 +561,7 @@ In order of value for the effort:
    tasks, and timeouts across the bag.
 4. Callable tests for every task with window logic.
 5. `dag.test()` for DAGs with templates or chains of XComs, under the
-   `integration` marker in CI jobs that have a database.
+   `integration` marker in CI jobs that have a throwaway metadata database.
 
 ## Checklist
 
@@ -490,10 +569,12 @@ In order of value for the effort:
 - [ ] The deployment's cluster policy module is loaded in the test environment
 - [ ] Expected DAG ids asserted, not only an empty `import_errors`
 - [ ] Variable reads at parse time fail the test, in a separate process; parse time has a budget
-- [ ] Queries and listings at import time are caught by a run with no outbound network, or stated as not covered
-- [ ] Two parses of the DAG folder produce the same DAGs, tasks and start dates, task start dates included
+- [ ] Queries and listings at import time are caught by a run with the network cut off at OS or container level, or stated as not covered
+- [ ] Two parses of the DAG folder produce the same DAGs, schedules, start dates, edges and trigger rules
 - [ ] Graph tests assert specific edges and trigger rules, not the whole graph
 - [ ] Every task that does work has an `execution_timeout`
-- [ ] Callables take the data interval as arguments; TaskFlow tasks tested via `.function`
-- [ ] `dag.test()` uses non-production connections and marks irreversible tasks successful
+- [ ] Callables take the data interval as arguments, with `None` defaults; TaskFlow tasks tested via `.function`
+- [ ] DAGs that select by the interval do not use a zero-length `CronTriggerTimetable` interval
+- [ ] `dag.test()` runs on a throwaway metadata database, with no `AIRFLOW_CONN_*` or `AIRFLOW_VAR_*` in the environment
+- [ ] The `mark_success_pattern` is checked against the full task ids, and every task instance ends `success` or `skipped`
 - [ ] What still needs a deployment is stated, not assumed covered
