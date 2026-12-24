@@ -42,8 +42,8 @@ own, because it is code nobody can find by searching.
 
 The areas that changed most and are largest are where the takeover will hurt
 first: they are hard to read and they keep needing changes. Count how often each
-file changed in a window, here twelve months because legacy systems change slowly,
-and rank by that count times the file's length in lines:
+file changed in a window, here twelve months because legacy systems change slowly
+(who to ask uses the same window in a takeover), and rank by that count times the file's length in lines:
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"   # log prints paths from the root
@@ -85,6 +85,17 @@ history over. `core.quotePath=false` keeps non-ASCII file names unquoted, so the
 are sized rather than dropped, and the `./` in `"$ref:./<path>"` keeps Git Bash on
 Windows from rewriting a path that starts with a dot.
 
+`git grep -I` also treats UTF-16 files as binary, and SQL Server scripts are often
+saved that way. List the source files the filter left out, and name them in the
+guide as not ranked, with their change count from `git log "$ref" --oneline
+--since='12 months ago' -- <path> | wc -l`:
+
+```bash
+git -c core.quotePath=false ls-tree -r --name-only "$ref" \
+  | grep -iE '\.(sql|ps1|psm1|rc|cs|vb|bat|cmd|xml|txt|csv)$' \
+  | grep -vxF -f <(git -c core.quotePath=false grep -I --name-only -e '' "$ref" | sed "s|^$ref:||")
+```
+
 Report the top ten or so as hotspots, with the score, both numbers and the window.
 A hotspot is a place to read first and to ask about, not a verdict on the code.
 With no history in the window, say so; a quiet legacy system has no hotspots to
@@ -109,8 +120,11 @@ of what runs in production, which this guide does not have.
 
 ## Modules nobody holds
 
-Build [who to ask about what](who-to-ask.md) as usual, then mark the modules no one
-holds: no author in the window, or every recent author someone the lead says has
+Build [who to ask about what](who-to-ask.md) as usual, but over the same twelve
+months as the hotspots (`--since='12 months ago'` in its commands) and say so above
+its table: with the six-month default, a module last changed eight months ago by
+someone still on the project would read as unheld while ranking as a hotspot.
+Then mark the modules no one holds: no author in the window, or every recent author someone the lead says has
 left; and no specific `CODEOWNERS` entry naming someone still on the project. A
 module whose only owner in `CODEOWNERS` has left is unheld too, and its row in who
 to ask says so rather than putting that owner first. For each, give the last change and
