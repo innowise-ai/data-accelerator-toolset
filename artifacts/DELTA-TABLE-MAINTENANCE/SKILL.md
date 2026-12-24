@@ -70,9 +70,16 @@ Before changing anything, establish:
   bypasses the catalog, and on a managed table predictive optimization may
   already do the work.
 - **Who reads old versions.** Time travel queries and the oldest version anyone
-  has promised to restore, streaming queries reading the table and how far
-  behind they can fall, the longest job that reads or writes it, and readers on
-  other engines. This is the input to every retention decision below.
+  has promised to restore, streaming queries and change data feed consumers
+  reading the table and how far behind they can fall, the longest job that reads
+  or writes it, readers on other engines, and shallow clones of the table. A
+  shallow clone reads the source table's files. Outside Unity Catalog
+  (open-source Delta, the Hive metastore), `VACUUM` on the source deletes files
+  the clone still references, and reading the clone fails with
+  `FileNotFoundException` until it is re-created with `CREATE OR REPLACE TABLE
+  ... SHALLOW CLONE`. In Unity Catalog (managed tables from Databricks Runtime
+  13.3 LTS, external tables from 14.3 LTS), `VACUUM` keeps every file a shallow
+  clone still needs. This is the input to every retention decision below.
 - **Whether predictive optimization is on** (Databricks): `DESCRIBE TABLE
   EXTENDED <table>` shows it. If it is, most of the scheduling in this skill is
   already done for the table.
@@ -126,7 +133,9 @@ unless a measured problem says otherwise.
 
 A read skips a file when the file's statistics show that it cannot hold the
 rows the query wants. Delta records minimum, maximum and null counts for the
-first 32 columns by default. Layout decides whether that skipping works: if the
+first 32 columns by default; on Unity Catalog managed tables, predictive
+optimization also collects them for further columns that queries filter on.
+Layout decides whether that skipping works: if the
 values a query filters on are spread across every file, every file's range
 covers them and nothing is skipped. Each technique below groups rows so that a
 filter matches few files.
@@ -135,7 +144,7 @@ filter matches few files.
 |---|---|---|---|
 | How | `CLUSTER BY` on up to 4 columns | `OPTIMIZE ... ZORDER BY` | `PARTITIONED BY`, one directory per value |
 | Change the columns | `ALTER TABLE ... CLUSTER BY`, existing files are not rewritten | Next `OPTIMIZE` with other columns, a full rewrite | Rewrite the table |
-| Incremental | Yes: plain `OPTIMIZE` reclusters only what needs it | No: repeated runs rewrite the same files | Not applicable |
+| Incremental | Yes: plain `OPTIMIZE` reclusters only what needs it | Databricks: partly, a partition with no new data since its last Z-ORDER is left alone; open-source Delta: no, every run rewrites every file it covers | Not applicable |
 | High-cardinality columns | Fine | Fine | Wrong: one tiny directory per value |
 | Combines with | Neither of the others | Partitioning (not on a partition column) | Z-ORDER |
 | Availability | Databricks Runtime 15.4 LTS and later; Delta Lake 3.2 and later (3.1 preview) | All | All |
@@ -188,10 +197,14 @@ they can be dropped later, at a cost (see below).
 
 **Keep Z-ORDER for tables that already use it** and cannot move yet, including
 partitioned tables on runtimes without the in-place conversion. It cannot be
-used on a partition column, or on a clustered table at all. Because it is not
-incremental, run it over a `WHERE` on recent partitions, not the whole table
-each time. Predictive optimization does not run it and leaves Z-ordered files
-alone, so the Z-ORDER job stays yours.
+used on a partition column, or on a clustered table at all. In open-source Delta
+every run rewrites every file it covers, so run it over a `WHERE` on recent
+partitions, not the whole table each time. On Databricks it is not idempotent
+but works incrementally: running it again on a partition that has had no new
+data since its last Z-ORDER has no effect, so a whole-table job costs less there
+than it looks, and the `WHERE` is still the way to bound it. Predictive
+optimization does not run it and leaves Z-ordered files alone, so the Z-ORDER
+job stays yours.
 
 **Partition only large tables, on a low-cardinality column.** Databricks advises
 no partitioning under 1 TB, and liquid clustering rather than partitions up to
@@ -202,13 +215,17 @@ use clustering does not: `replaceWhere` and `DELETE` on a whole partition touch
 only that directory's files.
 
 **Statistics.** `delta.dataSkippingNumIndexedCols` (default 32) and, on
-Databricks Runtime 13.3 and later, `delta.dataSkippingStatsColumns` (a list
-that takes precedence) decide which columns get statistics. Put filtered
-columns early or list them. Changing either applies only to files written
-afterwards; `ANALYZE TABLE <table> COMPUTE DELTA STATISTICS` (Databricks
-Runtime 14.3 and later) recomputes statistics for existing files. Long string
-columns are truncated in statistics, so skipping on them is weak; collecting
-statistics on wide text columns costs write time for little benefit.
+Databricks Runtime 13.3 and later, `delta.dataSkippingStatsColumns` decide which
+columns get statistics. Put filtered columns early or list them. The list
+supersedes the count rather than adding to it: once it is set, only the listed
+columns get statistics, and statistics on any other column are no longer used.
+Setting it to add one column therefore drops the rest; list every column queries
+filter on. On a Unity Catalog managed table with predictive optimization, check
+first whether it already collects the column. Changing either applies only to
+files written afterwards; `ANALYZE TABLE <table> COMPUTE DELTA STATISTICS`
+(Databricks Runtime 14.3 and later) recomputes statistics for existing files.
+Long string columns are truncated in statistics, so skipping on them is weak;
+collecting statistics on wide text columns costs write time for little benefit.
 
 ## VACUUM and retention: the irreversible step
 
@@ -244,21 +261,21 @@ intend rather than the new value against the old one.
 
 Set the retention on the table, not in the command. On Databricks Runtime 18.0
 and later, on Unity Catalog managed tables from Databricks Runtime 12.2 LTS, and
-in Delta Lake 4.1 and later, `VACUUM` ignores a `RETAIN` clause unless it is
-0 hours and deletes by `delta.deletedFileRetentionDuration` alone: `VACUUM
-<table> RETAIN 720 HOURS` on a table left at the default still deletes what is
-older than 7 days, not 30. To keep more, raise the property. `RETAIN 0 HOURS`
-is the one value still applied, and it deletes every file the current version
-does not use; never run it on a table anything still reads. On older versions a
-`RETAIN` clause applies to that one command, and while the safety check
+in Delta Lake 4.1 and later, `VACUUM` ignores a `RETAIN` clause unless it is 0
+hours and deletes by `delta.deletedFileRetentionDuration` alone: `VACUUM <table>
+RETAIN 720 HOURS` on a table left at the default still deletes what is older
+than 7 days, not 30. To keep more, raise the property. `RETAIN 0 HOURS` is the
+one value still applied, and it deletes every file the current version does not
+use; never run it on a table anything still reads. On older versions a `RETAIN`
+clause applies to that one command, and while the safety check
 `spark.databricks.delta.retentionDurationCheck.enabled` is on, a `RETAIN`
 shorter than the table's retention property is refused. Either way, only the
 property governs every `VACUUM`, including predictive optimization's and a
-colleague's run from a notebook. Do not turn the check off to get past it. The Delta Lake documentation is explicit about why: "If
-VACUUM cleans up active files, concurrent readers can fail or, worse, tables can
-be corrupted." A short retention can also delete files that a running write has
-written but not yet committed, which loses that write. Databricks recommends at
-least 7 days.
+colleague's run from a notebook. Do not turn the check off to get past it. The
+Delta Lake documentation is explicit about why: "If VACUUM cleans up active
+files, concurrent readers can fail or, worse, tables can be corrupted." A short
+retention can also delete files that a running write has written but not yet
+committed, which loses that write. Databricks recommends at least 7 days.
 
 Longer retention is not free: removed files stay in storage for the whole
 period, and on a table rewritten often by `MERGE` or `OPTIMIZE` that can be
@@ -270,17 +287,24 @@ deleted, without deleting them, but it is not a full measure. On Databricks it
 returns at most 1000 files, so 1000 rows means at least 1000. In open-source
 Delta it returns every path but no sizes; the count and byte total appear only
 in the driver log line that reports the files safe to delete. Take the volume
-from elsewhere: the removed-file counts and bytes in the `DESCRIBE HISTORY`
-operation metrics of the writes older than the retention period, or a listing
-of the table's storage compared with the live file count and size from
-`DESCRIBE DETAIL`. Compare that with what you expect before running it for
-real.
+from a listing of the table's storage instead. Everything in it beyond the live
+files that `DESCRIBE DETAIL` counts is the most `VACUUM` can delete, and the
+part last modified before the retention period is close to what it will
+delete. Do not add up the removed-file metrics in `DESCRIBE HISTORY`: history
+reaches back only as far as the log retention, untracked files never appear
+in it, and a plain overwrite records no removed files, so the sum can be far
+below what `VACUUM` deletes. Compare the measure with what you expect before
+running it for real.
 
 **FULL and LITE.** `VACUUM` defaults to `FULL`, which lists the table's whole
 directory and deletes every file Delta does not track that is older than the
 retention period, including files someone else put there. Directories whose
 name starts with `_` or `.`, such as a `_checkpoints` directory, are left
-alone; everything else is not. Never keep landing files, exports or anything
+alone, with exceptions: `_change_data`, where the change data feed keeps its
+files, is vacuumed under the same retention, so a change feed consumer that
+falls further behind than the retention loses its range; so are
+`_delta_index` and partition directories whose column name starts with `_`.
+Everything else is not left alone. Never keep landing files, exports or anything
 else inside a table's directory. `VACUUM ... LITE` (Databricks, and Delta Lake
 3.3 and later) reads the transaction log instead of listing storage, so it is
 much faster on large tables, but it does not remove files from failed writes.
@@ -339,13 +363,28 @@ request:
    are now unreferenced, but time travel still reaches them.
 3. `VACUUM` once the retention period has passed since step 2, or since step 1
    when step 2 was not needed. Only then are the files gone.
+4. Wait out the log retention. The transaction log still holds the values: the
+   `DELETE` predicate is stored in the table history, with whatever literal it
+   matched on, and the log entries of the removed files carry their minimum
+   and maximum statistics. Both stay until log entries older than
+   `delta.logRetentionDuration` (30 days by default) are cleaned up at a later
+   checkpoint, which `VACUUM` does not govern. Matching the `DELETE` on an
+   internal key rather than on the personal value keeps the value out of the
+   predicate, but not out of the statistics.
 
-The time to completion is therefore the retention period, which is why it
-belongs in the erasure process and not only in a cost discussion. Shortening
-retention to finish sooner breaks every reader described in the previous
-section; leave the period as it is and report the date the deletion will be
-complete. Copies outside the table (downstream tables, exports, clones,
-backups) are separate and are covered by sensitive-data-handling.
+A shallow clone holds the data too. In Unity Catalog, `VACUUM` on the source
+keeps every file a shallow clone still references, so the erasure is not
+complete until the rows are also deleted and vacuumed in each clone, or the
+clone is dropped. Outside Unity Catalog the clone does not keep the source's
+files, but anything it has written itself is its own and needs the same steps.
+
+The time to completion is therefore the longer of the data file retention after
+the last rewrite and the log retention after the last of those commits, which is
+why it belongs in the erasure process and not only in a cost discussion.
+Shortening retention to finish sooner breaks every reader described in the
+previous section; leave the period as it is and report the date the deletion
+will be complete. Copies outside the table (downstream tables, exports, deep
+clones, backups) are separate and are covered by sensitive-data-handling.
 
 ## Predictive optimization and pipeline tables
 
@@ -397,11 +436,16 @@ Where nothing does it automatically:
   every few minutes needs compaction daily or more; a table loaded once a day
   may need it weekly. The history tells you which: file counts added per write
   and how fast they accumulate.
-- **Conflicts.** `OPTIMIZE` never conflicts with appends. Against concurrent
-  `UPDATE`, `DELETE` or `MERGE` it can fail with a concurrent-modification
+- **Conflicts.** `OPTIMIZE` never conflicts with appends. With a concurrent
+  `UPDATE`, `DELETE` or `MERGE` it can conflict, with a concurrent-modification
   error such as `ConcurrentDeleteReadException`. On Databricks with deletion
-  vectors enabled, that happens only when the `OPTIMIZE` uses Z-ORDER. Schedule
-  it away from large merges, and retry it; compaction is safe to repeat.
+  vectors enabled, that happens only when the `OPTIMIZE` uses Z-ORDER. The
+  operation that fails is the one that read the affected data, which can be
+  the production write when `OPTIMIZE` commits first. Schedule it away from
+  large merges, retry the `OPTIMIZE` (compaction is safe to repeat), and make
+  sure the writers on the table also retry safely
+  ([idempotent-write-design](../IDEMPOTENT-WRITE-DESIGN/SKILL.md)) or run in a
+  window that does not overlap.
 - **Measure before and after.** File count and size from `DESCRIBE DETAIL`,
   and for a representative query, the files read and pruned from the query
   profile or Spark UI. A compaction that did not change those numbers is not
@@ -414,14 +458,14 @@ history and `VACUUM ... DRY RUN` change nothing and can be run freely.
 
 Everything else runs only with the user's confirmation each time, with what it
 changes stated: `OPTIMIZE` and `REORG` rewrite files and add storage until the
-next `VACUUM`; a clustering or property change alters every later write; enabling
-clustering upgrades the protocol, which cannot be undone; enabling deletion
-vectors upgrades it until a `DROP FEATURE` rewrites the affected files;
+next `VACUUM`; a clustering or property change alters every later write;
+enabling clustering upgrades the protocol, which cannot be undone; enabling
+deletion vectors upgrades it until a `DROP FEATURE` rewrites the affected files;
 `TRUNCATE HISTORY` and `VACUUM` delete old versions for good. For `VACUUM`,
-state the retention in force, the oldest version that will remain readable,
-and how many files and bytes it will delete, with where that number came from
-(a `DRY RUN` that returned 1000 rows is a lower bound). Run maintenance in a
-development or test copy first where one exists.
+state the retention in force, the oldest version that will remain readable, and
+how many files and bytes it will delete, measured from a storage listing as
+described above (a `DRY RUN` that returned 1000 rows is only a lower bound). Run
+maintenance in a development or test copy first where one exists.
 
 The privileges these commands need are not all documented. In Unity Catalog,
 setting table properties needs `MODIFY`, changing predictive optimization needs
