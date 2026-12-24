@@ -1,6 +1,6 @@
 ---
 name: onboarding-guide-preparation
-description: Preparing an onboarding guide for one specific project in two parts - a project knowledge base that is the same for every newcomer (what the project is for, its modules and how they connect, who to ask about each part, the decisions and where they landed in the code, documented business rules, how it got here, the shared code and the commands) and a start fitted to one reader's role and first task (what is happening now, one path traced through the code, which skills fit, a first-week checklist) - built after a short questionnaire from a read-only pass over the repositories, tracker and wiki the person confirms, each fact with its source. Use when someone joins a project, asks how the project is built or where to start, or when a team wants an onboarding guide or a project knowledge base for newcomers.
+description: Preparing an onboarding guide for one specific project in two parts - a project knowledge base that is the same for every newcomer (what the project is for, its modules and how they connect, who to ask about each part, the decisions and where they landed in the code, documented business rules, how it got here, the shared code and the commands) and a start fitted to one reader's role and first task (what is happening now, one path traced through the code, which skills fit, a first-week checklist) - built after a short questionnaire from a read-only pass over the repositories, tracker and wiki the person confirms, each fact with its source. Use when someone joins a project, asks how the project is built or where to start, or when a team wants an onboarding guide or a project knowledge base for newcomers, including when a team takes over a legacy system whose original developers are gone.
 ---
 
 # Preparing an onboarding guide for a project
@@ -81,6 +81,11 @@ questions, not guessed.
    project knowledge base already exists, from an earlier run of this skill or
    kept by the team: refreshing one is much cheaper than building it, and a second
    one beside it gives the next reader two to reconcile.
+6. **Is this a takeover?** Is the team that built and runs the system still on
+   it, leaving, or gone (another vendor, a team disbanded)? If it is leaving or
+   gone, the guide is built in the takeover mode described in [Taking over a
+   legacy system](#taking-over-a-legacy-system), because the people history
+   names may not be there to ask.
 
 Use the answers throughout: the reader and their experience set the depth of
 their start, the first task chooses the path to trace and the tickets to read, the
@@ -111,6 +116,7 @@ GitHub:        merged pull requests in analytics-dbt and ingestion from the last
                6 months: titles, descriptions, authors and reviewers
 Agent setup:   MCP servers in settings, .mcp.json and enabled plugins (names,
                types and URLs only)
+Code index:    code-search MCP server (runs locally), for the repositories above
 Not read:      other Jira projects and Confluence spaces, attachments, Slack
 ```
 
@@ -135,7 +141,39 @@ access, so the plan is what limits it, not the browser.
 ## Survey the repositories
 
 Survey each repository the person named, starting with the one the first task
-lands in. A local clone is read directly. One that is not cloned can be read
+lands in. A guide built from a clone a month behind describes a project that no
+longer exists, and the clone is the person's, so it is read without being changed.
+Work from the repository's root (`cd "$(git rev-parse --show-toplevel)"`): from a
+subdirectory, `git ls-tree` and `git grep` cover only that directory. Run `git
+fetch origin`, which only updates the remote-tracking branches; a bare
+`git fetch` fetches the current branch's upstream remote, which may not be
+`origin`. If the fetch fails, say so in the guide and do not present the lag as
+current. Then survey the default branch as `origin/<default>`. Ask the remote which branch that is with
+`git ls-remote --symref origin HEAD` (the first line reads `ref:
+refs/heads/<default>`): it changes nothing in the clone, while the clone's own
+`origin/HEAD` may be unset or still name a branch the remote has since renamed.
+If the remote cannot be reached, which in a takeover may mean `origin` still points
+at a previous vendor's server, use `git symbolic-ref --short
+refs/remotes/origin/HEAD` or ask the person, and say in the guide that the branch
+was not confirmed with the remote.
+The commands in this skill and its references name `origin/<default>` where they
+read history; any `git log`, `git shortlog` or `git grep` without a ref reads the
+stale checkout, so add `origin/<default>` to it. The same holds for reading
+files: list them with `git ls-tree -r --name-only origin/<default>`, read one with
+`git show "origin/<default>:./<path>"` (the `./` keeps Git Bash on Windows from
+rewriting a path that starts with a dot, such as `.github/`) and search with `git
+grep <pattern> origin/<default>`, not with file tools, `ls` or `rg` on the working
+files, which show the checkout. Only when `git rev-parse HEAD` prints the same
+commit as `git rev-parse origin/<default>` and `git status --porcelain` prints
+nothing are the working files the surveyed commit; a lag of 0 is not enough, since
+it does not count commits the checkout has on top. After a fetch, `HEAD` and the local
+branches are still where they were, and `git status -sb` shows a lag only for the
+checked-out branch and only if it has an upstream, so an empty answer there means
+nothing. Never pull, check out, reset or stash in the person's clone. Report the
+lag as `git rev-list --count HEAD..origin/<default>` and state in the guide which
+commit it describes; with no remote, say so and describe `HEAD`. If a code-index MCP is configured,
+use it where this section counts references; how, and when not to, is in [A code
+index](references/mcp-connections.md#a-code-index). Without one, read as below. One that is not cloned can be read
 through the code host's CLI or API with the person's own access, or cloning it
 becomes a checklist item; ask which they prefer.
 
@@ -169,8 +207,8 @@ reader to what has to be inferred, and each step is checked against the next.
    A newcomer's first tasks will almost certainly land there.
 
 ```bash
-git log --since='3 months ago' --name-only --format= | sort | uniq -c | sort -rn | head -30
-git log -15 --format='%h %ad %s' --date=short
+git log origin/<default> --since='3 months ago' --name-only --format= | sort | uniq -c | sort -rn | head -30
+git log origin/<default> -15 --format='%h %ad %s' --date=short
 git branch -r --sort=-committerdate | head -20
 ```
 
@@ -213,6 +251,11 @@ sentence on what it is for and one existing call site to copy from. A call site 
 worth more than a description: it shows the arguments people really pass. If the
 count shows two helpers doing the same job, report both and which one recent code
 uses. Do not pick a winner on the team's behalf.
+
+When the most-referenced modules come from outside the repository, such as a
+shared library in another repository, list them with the version the manifest
+pins and the repository they come from, and ask whether that repository is one of
+the main ones. The shared layer is often there, and its call sites are not.
 
 ### How the repositories fit together
 
@@ -344,6 +387,17 @@ exists. The sections, and why each is there:
   survey above.
 - **Gaps:** what the project's own documentation lacks or contradicts.
 
+## Taking over a legacy system
+
+When the questionnaire says the team that built the system is leaving or gone,
+the ordinary guide's assumption, that someone can answer its open questions,
+fails. Read [references/legacy-takeover.md](references/legacy-takeover.md) before
+the survey. It moves what runs and when to the front, and adds to the knowledge
+base the hotspots where change concentrates, code nothing seems to use, modules
+nobody holds and rules found only in code, each worded as a finding to confirm
+and never as a verdict. Deciding what to remove or migrate is the team's work, not
+the guide's.
+
 ## What is happening now
 
 The second part of the guide starts here. Everything in it is chosen for this
@@ -418,6 +472,7 @@ The reader's start:
 ```markdown
 # Onboarding: <reader>, <first task>
 Built on <date>, with the knowledge base of <date>.
+First change merged: <date, filled in by the reader> (target: day <N>).
 
 ## What is happening now
 Dated: epics in progress, recent merges, blockers, what is due.
@@ -471,6 +526,8 @@ First change
 - [ ] Take <starter ticket>; branch as `feature/PROJ-<n>-<slug>` (convention from
       the last 20 branches).
 - [ ] Before the pull request, run the change review skill on the diff.
+- [ ] First pull request merged by day <N> (agreed with the lead); write the date
+      at the top of this guide.
 ```
 
 "Get familiar with the test suite" is not an item, because nobody can tell when it
@@ -540,7 +597,12 @@ not kept. It is built again for the next person.
 An onboarding guide is the one document that gets a full test from an unbiased
 reader every time someone joins. Use that. Ask each newcomer to mark the checklist
 items that failed or misled them, and treat every mark as a defect in the guide
-or, more often, in the project's own documentation.
+or, more often, in the project's own documentation. The date of the first merged
+change at the top of each reader's start is the one number the guide can be
+measured by. The reader's start is not kept, so ask the lead to copy that date,
+with the start date and the agreed day, into a record they keep outside the
+guide, such as the team's onboarding notes. Only there can it be compared across
+newcomers to show whether the guide shortened anything.
 
 ## Before handing it over
 
@@ -552,15 +614,24 @@ or, more often, in the project's own documentation.
   every newcomer and shows its date and the commit of each repository; the
   reader's start names its reader and their first task.
 - The goal and the business rules come from documents and cite them; neither was
-  read out of the code. Each statement about the architecture is marked
+  read out of the code. The one exception is rules labelled "inferred from
+  code", which are listed as gaps or questions, never as rules. Each statement about the architecture is marked
   documented or inferred.
 - "Who to ask about what" states its window, excludes merges, bots and the mass
   changes it names, gives each person's latest change, puts `CODEOWNERS` first
-  where it exists, holds no email address, and was checked by the lead before
+  for each module a rule more specific than a catch-all covers, unless the lead
+  says every owner it names has left, holds no email address, and was checked by the lead before
   being shared.
 - Each decision links to its record and to where it landed, or says the
   implementation could not be found.
 - Every command has a source and says whether it was run or only read.
+- Each repository's surveyed commit is stated, the clone was fetched and read at
+  `origin/<default>` or its lag reported, and nothing in it was pulled, checked
+  out, reset or stashed. A code index was used only if in the plan, and its answers were
+  checked against grep.
+- In a takeover, jobs, hotspots, unused-code candidates, unheld modules and rules
+  inferred from code are each worded as findings, with no removal or migration
+  verdict.
 - The shared-code table came from counting references, and each row has a call
   site.
 - Each external source lists the trace that revealed it and one of the three
