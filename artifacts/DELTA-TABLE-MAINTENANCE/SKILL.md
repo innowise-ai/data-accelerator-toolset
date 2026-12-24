@@ -96,8 +96,9 @@ Fix them in this order, because each step is cheaper than the next:
 
 1. **The writer.** A job that repartitions to hundreds of tasks before writing a
    few megabytes writes hundreds of files. Fewer, larger writes avoid the
-   problem instead of repairing it. A streaming trigger interval that is longer
-   than the freshness anyone needs does the same.
+   problem instead of repairing it. For a stream, set the trigger interval as
+   long as the freshness requirement allows, leaving room for the batch's
+   processing time.
 2. **Optimized writes** (`delta.autoOptimize.optimizeWrite`) shuffle data before
    the write so each partition gets fewer, larger files. On Databricks, when
    neither the table property nor the session setting is set, they are on by
@@ -126,8 +127,11 @@ the old files after the retention period. Do not read that growth as a fault.
 
 `delta.targetFileSize` sets the size compaction aims for. On Unity Catalog
 managed tables only `OPTIMIZE` respects it, and Databricks otherwise tunes the
-target by table size (256 MB for tables up to about 2.5 TB), so leave it unset
-unless a measured problem says otherwise.
+target by table type and size: 64 MB for a Unity Catalog managed table under
+640 GB, 256 MB for other Delta tables under 2.56 TB, growing to 1 GB at 10 TB.
+Judge file sizes against that target, not a fixed number: 64 MB files on a small
+managed table are what Databricks aims for. Leave the property unset unless a
+measured problem says otherwise.
 
 ## Data layout: clustering, Z-ORDER or partitioning
 
@@ -285,16 +289,21 @@ number, not a reason to drop below what readers need.
 **Preview before deleting.** `VACUUM <table> DRY RUN` lists files that would be
 deleted, without deleting them, but it is not a full measure. On Databricks it
 returns at most 1000 files, so 1000 rows means at least 1000. In open-source
-Delta it returns every path but no sizes; the count and byte total appear only
-in the driver log line that reports the files safe to delete. Take the volume
-from a listing of the table's storage instead. Everything in it beyond the live
-files that `DESCRIBE DETAIL` counts is the most `VACUUM` can delete, and the
-part last modified before the retention period is close to what it will
-delete. Do not add up the removed-file metrics in `DESCRIBE HISTORY`: history
-reaches back only as far as the log retention, untracked files never appear
-in it, and a plain overwrite records no removed files, so the sum can be far
-below what `VACUUM` deletes. Compare the measure with what you expect before
-running it for real.
+Delta it returns every path but no sizes; the count and byte total are in the
+driver log line that reports the files safe to delete, and that line is the
+measure there. On Databricks, a listing of the table's storage gives an upper
+bound: everything in it beyond the live files that `DESCRIBE DETAIL` counts is
+the most `VACUUM` can delete. To get closer, subtract what was removed within
+the retention period, from the operation metrics of that period's commits in
+`DESCRIBE HISTORY`. `VACUUM` deletes a removed file by the time it was removed
+from the log plus the retention, not by its modification time, which dates only
+untracked files: if `OPTIMIZE` replaced months-old files yesterday, a listing
+dates them months back, but none goes before the retention period has passed.
+Do not take the sum of all removed-file metrics in the history as the measure
+either: history reaches back only as far as the log retention, untracked files
+never appear in it, and before Delta Lake 4.0 an overwrite records no removed
+files, so that sum can be far below what `VACUUM` deletes. Compare the measure
+with what you expect before running it for real.
 
 **FULL and LITE.** `VACUUM` defaults to `FULL`, which lists the table's whole
 directory and deletes every file Delta does not track that is older than the
@@ -326,23 +335,27 @@ files. The cost moves to reads, which have to apply the vectors, until a
 rewrite folds them in: `OPTIMIZE`, auto compaction, or `REORG TABLE ... APPLY
 (PURGE)`.
 
-Enabling them (`delta.enableDeletionVectors = true`) upgrades the table
-protocol to reader version 3 and writer version 7. Readers that do not support
-the feature can no longer read the table at all: older Databricks runtimes
-(before 12.2 LTS), older Delta Lake (before 2.3), and other engines and
-connectors that read Delta files directly. Check every reader before enabling
-them, because setting the property back to `false` stops new vectors but does
-not downgrade the protocol. Removing the feature is a separate operation,
-`ALTER TABLE <table> DROP FEATURE deletionVectors`, available in Databricks
-Runtime 16.4 LTS and later and in Delta Lake 4.0 and later (Databricks Runtime
-14.3 LTS has a legacy form that truncates history). It rewrites every file that
-carries deletion vectors, writes protected checkpoints and downgrades the
-protocol; table history stays readable. Only writers that do not support the
-`checkpointProtection` feature need the further `DROP FEATURE ... TRUNCATE
-HISTORY` step, which runs twice at least 24 hours apart and removes the history
-older than 24 hours, ending time travel to it. Plan a drop like a large
-`OPTIMIZE`: it adds storage until `VACUUM` and competes with concurrent
-writes.
+Enabling them (`delta.enableDeletionVectors = true`) upgrades the table protocol
+to reader version 3 and writer version 7. Readers and writers that do not
+support the feature are locked out: older Databricks runtimes (before 12.2 LTS),
+open-source Delta Lake before 2.3 for reading and before 2.4 for writing, and
+other engines and connectors that read or write Delta files directly. Check
+every reader and writer before enabling them, because setting the property back
+to `false` stops new vectors but does not downgrade the protocol. Removing the
+feature is a separate operation, `ALTER TABLE <table> DROP FEATURE
+deletionVectors`, available in Databricks Runtime 16.4 LTS and later and in
+Delta Lake 4.0 and later (Databricks Runtime 14.3 LTS has a legacy form that
+truncates history). It rewrites every file that carries deletion vectors, writes
+protected checkpoints and downgrades the protocol; table history stays readable.
+Only writers that do not support the `checkpointProtection` feature need the
+further `DROP FEATURE ... TRUNCATE HISTORY` step, which runs twice at least 24
+hours apart and removes the history older than 24 hours, ending time travel to
+it. Plan a drop as a maintenance window, not like an `OPTIMIZE`. It rewrites
+files and adds storage until `VACUUM` as a large `OPTIMIZE` does, but on
+Databricks every `DROP FEATURE` conflicts with every concurrent write, and
+streaming reads fail when they reach the commit that changes the table's
+metadata. Stop the writers for the drop, and restart the streams that read the
+table afterwards.
 
 ## Physically deleting data
 
@@ -373,14 +386,23 @@ request:
    predicate, but not out of the statistics.
 
 A shallow clone holds the data too. In Unity Catalog, `VACUUM` on the source
-keeps every file a shallow clone still references, so the erasure is not
-complete until the rows are also deleted and vacuumed in each clone, or the
-clone is dropped. Outside Unity Catalog the clone does not keep the source's
-files, but anything it has written itself is its own and needs the same steps.
+keeps every file a shallow clone still references. Delete and vacuum the rows in
+each clone, or drop the clone, and then run `VACUUM` on the source once more:
+its earlier runs kept the files the clone used, and cleaning or dropping the
+clone does not delete them. A dropped clone keeps its link to those files while
+it can still be restored with `UNDROP`, so that last `VACUUM` frees them only
+after the recovery period. Outside Unity Catalog the clone does not keep the
+source's files, but anything it has written itself is its own and needs the same
+steps.
 
-The time to completion is therefore the longer of the data file retention after
-the last rewrite and the log retention after the last of those commits, which is
-why it belongs in the erasure process and not only in a cost discussion.
+The earliest completion date is therefore the later of the data file retention
+after the last rewrite, including the final `VACUUM` on a cloned source, and the
+log retention after the last of those commits. It is only the earliest: old log
+entries are removed at a checkpoint, and a checkpoint is written only by a
+commit, every `delta.checkpointInterval` versions, so on a table with few writes
+they can stay much longer. Before reporting the erasure complete, check that the
+`DELETE` commit no longer appears in `DESCRIBE HISTORY`. The retention periods
+belong in the erasure process for this reason, not only in a cost discussion.
 Shortening retention to finish sooner breaks every reader described in the
 previous section; leave the period as it is and report the date the deletion
 will be complete. Copies outside the table (downstream tables, exports, deep
@@ -463,15 +485,17 @@ enabling clustering upgrades the protocol, which cannot be undone; enabling
 deletion vectors upgrades it until a `DROP FEATURE` rewrites the affected files;
 `TRUNCATE HISTORY` and `VACUUM` delete old versions for good. For `VACUUM`,
 state the retention in force, the oldest version that will remain readable, and
-how many files and bytes it will delete, measured from a storage listing as
-described above (a `DRY RUN` that returned 1000 rows is only a lower bound). Run
-maintenance in a development or test copy first where one exists.
+how many files and bytes it will delete, measured as described above, saying
+which bound the number is (a storage listing is an upper bound, and a `DRY RUN`
+that returned 1000 rows a lower one). Run maintenance in a development or test
+copy first where one exists.
 
 The privileges these commands need are not all documented. In Unity Catalog,
-setting table properties needs `MODIFY`, changing predictive optimization needs
-ownership or `MANAGE`, and other `ALTER TABLE` changes, including clustering,
-need ownership. Grant the maintenance identity what it needs on the tables it
-maintains and no more.
+setting table properties and column changes (`ADD`, `ALTER` and `DROP COLUMN`)
+need `MODIFY`, and so does `DROP FEATURE` according to its own page; changing
+predictive optimization needs ownership or `MANAGE`; other `ALTER TABLE`
+changes, including clustering, need ownership. Grant the maintenance identity
+what it needs on the tables it maintains and no more.
 
 ## Verify before handing over
 
