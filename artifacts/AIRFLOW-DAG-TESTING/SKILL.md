@@ -74,6 +74,7 @@ config source returned nothing produces no DAGs and no error, and so does a
 policy that skips a DAG. Assert the DAG ids you expect as well:
 
 ```python
+# tests/conftest.py
 import os
 
 import pytest
@@ -83,12 +84,19 @@ os.environ["AIRFLOW__CORE__LOAD_EXAMPLES"] = "False"
 
 from airflow.models import DagBag  # noqa: E402
 
-EXPECTED_DAG_IDS = {"orders_daily", "customers_daily"}
-
 
 @pytest.fixture(scope="session")
 def dagbag():
     return DagBag(dag_folder="dags")
+```
+
+```python
+# tests/test_dags.py
+import pytest
+
+pytestmark = pytest.mark.unit  # every test in this module runs in the `-m unit` job
+
+EXPECTED_DAG_IDS = {"orders_daily", "customers_daily"}
 
 
 def test_no_import_errors(dagbag):
@@ -101,6 +109,14 @@ def test_expected_dags_load(dagbag):
     missing = EXPECTED_DAG_IDS - set(dagbag.dag_ids)
     assert not missing, f"DAGs that did not load: {sorted(missing)}"
 ```
+
+The CI setup in pytest-data-pipelines runs `-m unit` on every push and
+`-m "integration or db"` only where a database exists, so an unmarked test is
+deselected by both and never runs. The import, parse, graph and callable tests
+in this artifact need Airflow installed but no database, so they belong to the
+`unit` job: put them in modules marked as above. The `dag.test()` test further
+down is `integration` and needs its own module, since `pytestmark` marks every
+test in the module it is in.
 
 ### Parse-time lookups
 
@@ -202,16 +218,20 @@ with open(out, "w") as f:
 '''
 
 
-def parse_dags(*, refuse_variables=False, warm=False):
+def parse_dags(*, refuse_variables=False, warm=False, hash_seed=None):
     """Parse the DAG folder in a fresh Python process; return what the tests compare."""
+    env = {**os.environ,
+           # The test process's import path, including what pytest's `pythonpath` added.
+           "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
+    if hash_seed is not None:
+        env["PYTHONHASHSEED"] = str(hash_seed)  # decides the iteration order of sets
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "bag.json"
         subprocess.run(
             [sys.executable, "-c", PARSE, str(DAGS_FOLDER), str(out),
              json.dumps([str(p) for p in OWN_CODE]),
              str(int(refuse_variables)), str(int(warm))],
-            # The test process's import path, including what pytest's `pythonpath` added.
-            env={**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)},
+            env=env,
             check=True,
         )
         return json.loads(out.read_text())
@@ -241,6 +261,19 @@ import time fail. A pytest plugin such as pytest-socket is not enough: it
 replaces `socket.socket` in the pytest process only, so it does not reach the
 parsing subprocess, and database drivers written in C, such as libpq, open
 their own sockets. Without the cut-off run, those lookups are not covered.
+The cut-off run is the same `-m unit` selection, run a second time in that
+container.
+
+One import-time read is deliberate: a DAG factory that builds its DAGs from a
+config table, the exception
+[airflow-dag-structure](../AIRFLOW-DAG-STRUCTURE/SKILL.md) allows. With the
+network cut off, that factory fails to import or builds no DAGs, and the
+expected DAG ids go missing. Give its config read a switch for tests, such as an
+environment variable naming a fixture file with the same rows, and set it for
+both runs, so the import, determinism and graph tests see the generated DAGs
+and the cut-off run still catches every other lookup. The real config read is
+then tested on its own, in the `integration` job, together with what the
+factory does when the source returns nothing.
 
 ### Parse time
 
@@ -283,16 +316,23 @@ runs that are already in flight may find their tasks gone.
 
 ```python
 def test_parse_is_deterministic():
-    first, second = parse_dags()["dags"], parse_dags()["dags"]
-    assert first.keys() == second.keys()
-    for dag_id, dag in first.items():
-        assert dag == second[dag_id], dag_id
+    first, *others = [parse_dags(hash_seed=seed)["dags"] for seed in (1, 2, 3, 4)]
+    for other in others:
+        assert first.keys() == other.keys()
+        for dag_id, dag in first.items():
+            assert dag == other[dag_id], dag_id
 ```
 
 For each DAG the parse records its `start_date` and schedule, and for each task
-its `start_date`, upstream tasks and trigger rule, so a factory that chains
-tasks in the iteration order of a set, which can change between processes,
-fails the test as well. The task's `start_date` is there because on 2.x a
+its `start_date`, upstream tasks and trigger rule. A factory that chains tasks
+in the iteration order of a set builds a different graph when the hash seed
+changes, which happens between scheduler processes, so each parse gets a
+different `PYTHONHASHSEED`. Without that, every parse inherits the test job's
+setting, and a job that pins the seed gives them all the same order. Four seeds
+still let a small set slip through now and then (two elements keep their order
+across all four about one time in eight), so the test is a safety net, not a
+proof: a factory should iterate over a sorted list, never over a set. The
+task's `start_date` is there because on 2.x a
 datetime given as `start_date` in `default_args`, where
 [airflow-dag-structure](../AIRFLOW-DAG-STRUCTURE/SKILL.md) puts it, only sets
 the DAG's timezone; `dag.start_date` stays `None` on both parses, and only the
@@ -455,10 +495,12 @@ connections and variables
 from local files, which is how it is pointed at non-production targets:
 
 ```python
+# tests/test_dags_integration.py
 import os
 import re
 
 import pendulum
+import pytest
 
 # A task in a TaskGroup has the group's id as a prefix: "notify.notify_partner".
 NOT_RUN = r"(.*\.)?(notify_partner|publish_.*)"
@@ -466,8 +508,13 @@ NOT_RUN = r"(.*\.)?(notify_partner|publish_.*)"
 
 @pytest.mark.integration
 def test_orders_daily_runs_end_to_end(dagbag):
+    from airflow.configuration import conf
+
     leaked = [k for k in os.environ if k.startswith(("AIRFLOW_CONN_", "AIRFLOW_VAR_"))]
     assert not leaked, f"environment values could override the fixture files: {leaked}"
+    backends = [conf.get("secrets", "backend", fallback=""),
+                conf.get("workers", "secrets_backend", fallback="")]
+    assert not any(backends), f"a secrets backend is configured: {backends}"
     dag = dagbag.dags["orders_daily"]
     assert {t for t in dag.task_ids if re.fullmatch(NOT_RUN, t)} == {
         "notify.notify_partner", "publish_orders",
@@ -478,9 +525,10 @@ def test_orders_daily_runs_end_to_end(dagbag):
         variable_file_path="tests/fixtures/variables.yaml",
         mark_success_pattern=NOT_RUN,
     )
-    states = {ti.task_id: ti.state for ti in run.get_task_instances()}
+    # A list, not a dict: the instances of a mapped task share one task_id.
+    states = [(ti.task_id, ti.map_index, ti.state) for ti in run.get_task_instances()]
     assert run.state == "success"
-    assert all(state in ("success", "skipped") for state in states.values()), states
+    assert all(state in ("success", "skipped") for _, _, state in states), states
 ```
 
 The example needs 2.10 or later, for `mark_success_pattern`, and on 3.x,
@@ -492,7 +540,9 @@ argument to make the call work runs them for real.
 
 `run.state == "success"` alone is not enough: the run's state follows its leaf
 tasks, so with `load >> cleanup` and `cleanup` on `all_done`, a failed `load`
-still gives a successful run. Hence the check over every task instance.
+still gives a successful run. Hence the check over every task instance, kept
+as a list because the instances of a mapped task share one `task_id`; a dict
+keyed by it would keep only the last one and could hide a failed instance.
 
 `mark_success_pattern` marks the tasks whose whole `task_id` matches it
 successful without running them. Use it for tasks whose effect cannot be undone
@@ -505,8 +555,13 @@ therefore asserts which task ids the pattern matches before the run.
 The fixture files do not always win. On 3.0 and 3.1 (seen on 3.0.6 to
 3.1.8), an `AIRFLOW_CONN_<ID>` or `AIRFLOW_VAR_<KEY>` in the environment takes
 precedence over `conn_file_path` and `variable_file_path`, so a test process
-that carries production values runs against production. The test refuses to
-start when such variables are set.
+that carries production values runs against production. A configured secrets
+backend (`[secrets] backend`, or `[workers] secrets_backend` on 3.x) is a
+second way out: on 3.x it is asked before the environment and the files, and on
+2.10 a connection id missing from the fixture file falls through to it. The
+deployment's image, which the import test should run in, often carries that
+configuration. The test refuses to start when such variables or such a backend
+are set; unset them for the test job.
 
 From 3.1.1, when the DAG has no version in the
 test database yet, `dag.test()` also syncs the configured DAG bundles into it,
@@ -566,15 +621,16 @@ In order of value for the effort:
 ## Checklist
 
 - [ ] Import test runs with the deployment's Airflow, provider and Python versions
+- [ ] The import, parse, graph and callable tests are marked `unit`, so the CI job that runs on every push selects them
 - [ ] The deployment's cluster policy module is loaded in the test environment
 - [ ] Expected DAG ids asserted, not only an empty `import_errors`
 - [ ] Variable reads at parse time fail the test, in a separate process; parse time has a budget
-- [ ] Queries and listings at import time are caught by a run with the network cut off at OS or container level, or stated as not covered
-- [ ] Two parses of the DAG folder produce the same DAGs, schedules, start dates, edges and trigger rules
+- [ ] Queries and listings at import time are caught by a run with the network cut off at OS or container level, or stated as not covered; a config-table DAG factory reads a fixture in both runs
+- [ ] Parses under different hash seeds produce the same DAGs, schedules, start dates, edges and trigger rules
 - [ ] Graph tests assert specific edges and trigger rules, not the whole graph
 - [ ] Every task that does work has an `execution_timeout`
 - [ ] Callables take the data interval as arguments, with `None` defaults; TaskFlow tasks tested via `.function`
 - [ ] DAGs that select by the interval do not use a zero-length `CronTriggerTimetable` interval
-- [ ] `dag.test()` runs on a throwaway metadata database, with no `AIRFLOW_CONN_*` or `AIRFLOW_VAR_*` in the environment
+- [ ] `dag.test()` runs on a throwaway metadata database, with no `AIRFLOW_CONN_*` or `AIRFLOW_VAR_*` in the environment and no secrets backend configured
 - [ ] The `mark_success_pattern` is checked against the full task ids, and every task instance ends `success` or `skipped`
 - [ ] What still needs a deployment is stated, not assumed covered
