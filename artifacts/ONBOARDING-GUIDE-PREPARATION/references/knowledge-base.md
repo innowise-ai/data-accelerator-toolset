@@ -57,9 +57,14 @@ the result. Look for them in:
 - commits whose message records one:
 
 ```bash
-git log --no-merges -i -E --grep='decid|instead of|switch(ed)? to|replac|migrat|deprecat' \
+git log origin/<default> --no-merges -i -E --grep='decid|instead of|switch(ed)? to|replac|migrat|deprecat' \
   --format='%ad %h %s' --date=short | head -40
 ```
+
+The commit search finds candidates, not decisions: in an active repository most
+of what it returns are ordinary changes that happen to replace or migrate
+something. Keep only those whose message or pull request argues for an approach
+over another, and read the rest no further.
 
 For each, link where it landed: the commit or pull request that carried it out and
 the path where it lives now. A record whose implementation cannot be found, or that
@@ -87,8 +92,9 @@ Do not read a business rule out of the code and present it as the rule. The code
 shows what is computed; it cannot show whether that is what was intended. A
 newcomer told that "active means a login in the last 30 days" will defend it in
 review, even where that line is the bug. Where a rule exists only in code, write
-"only in code: `<path>`; the intended rule is not documented" and add it to the
-gaps. Where nothing is documented, one line says so.
+"inferred from code: `<path>:<line>` — <what it does>; intended rule not
+documented" and add it to the gaps. A takeover uses the same label (see [Rules
+found only in code](legacy-takeover.md#rules-found-only-in-code)). Where nothing is documented, one line says so.
 
 ## How it got here
 
@@ -105,10 +111,15 @@ the skeleton:
 
 ```bash
 git tag --sort=creatordate --format='%(creatordate:short) %(refname:short)'
-git log --reverse --format='%ad %h %s' --date=short | head -5
-git log --diff-filter=D --name-only --format= | cut -d/ -f1-2 | sort | uniq -c | sort -rn | head -15
-git log -i --grep='^revert' --format='%ad %h %s' --date=short | head -20
+git log origin/<default> --reverse --format='%ad %h %s' --date=short | head -5
+git log origin/<default> --diff-filter=D --name-only --format= | cut -d/ -f1-2 | sort | uniq -c | sort -rn | head -15
+git log origin/<default> -i --grep='^revert' --format='%ad %h %s' --date=short | head -20
 ```
+
+Only tags shaped like releases, such as `v1.4.0` or the code host's releases,
+are milestones. Some projects tag every branch or build; when most tags look like
+`<ticket>-<hash>`, say so, leave them out and take the skeleton from merged pull
+requests, changelogs and release notes instead.
 
 These show the releases, when the project started, which areas were removed and
 what was tried and undone. Closed epics, release notes, changelogs and decision
@@ -133,6 +144,10 @@ Sources read: <the part of the agreed plan the whole team can see>.
 Regenerate: on each newcomer's run, and after <structural changes>; see the
 dates above.
 
+## Taking over (only in the takeover mode; first, before everything else)
+What runs and when, first; then hotspots, code with no reference found, modules
+nobody holds, rules inferred from code in the hotspots; see legacy-takeover.md.
+
 ## What the project is for
 Two or three sentences, each with its source, or one line saying no source
 states it.
@@ -150,7 +165,7 @@ Window, and what was left out (merges, bots, named mass changes).
 
 ## Business rules
 Documented rules, each linked with a one-line summary; rules found only in code
-marked as such; or one line saying none are documented.
+labelled "inferred from code"; or one line saying none are documented.
 
 ## How it got here
 Five to ten dated milestones that explain the current state, each with its
