@@ -64,6 +64,17 @@
       "rule": "agent-permission-bypass",
       "contains": "\"bypassPermissions\",",
       "reason": "Upstream. Runs the Grok CLI headless with permission prompts off, under a generated agent profile limited to X search, with --disallowed-tools and web search disabled. Re-read this call whenever the pin moves."
+    },
+    {
+      "path": "artifacts/DELTA-TABLE-MAINTENANCE/SKILL.md",
+      "rule": "sql-truncate",
+      "reason": "Names the TRUNCATE HISTORY step of DROP FEATURE and lists it among the changes that need the user's confirmation. Nothing is run."
+    },
+    {
+      "path": "artifacts/DELTA-TABLE-MAINTENANCE/SKILL.md",
+      "rule": "sql-drop",
+      "contains": "`DROP COLUMN`",
+      "reason": "Names the column change in the list of privileges the maintenance commands need. Nothing is run."
     }
   ]
 }
