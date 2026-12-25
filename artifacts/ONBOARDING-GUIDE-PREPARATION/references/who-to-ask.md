@@ -16,12 +16,12 @@ list.
 
 ```bash
 # commits per person in the window, merge commits excluded
-git shortlog -sn --no-merges --since='6 months ago' HEAD -- <module path>
+git shortlog -sn --no-merges --since='6 months ago' origin/<default> -- <module path>
 # each person's latest change in the window (log is newest first)
-git log --no-merges --since='6 months ago' --format='%an|%ad' --date=short -- <module path> \
+git log origin/<default> --no-merges --since='6 months ago' --format='%an|%ad' --date=short -- <module path> \
   | awk -F'|' '!seen[$1]++'
 # who started the module, often the one who knows why it is shaped this way
-git log --reverse --no-merges --format='%ad %an' --date=short -- <module path> | head -3
+git log origin/<default> --reverse --no-merges --format='%ad %an' --date=short -- <module path> | head -3
 ```
 
 Then correct for what the counts get wrong, and say in the section which
@@ -38,11 +38,12 @@ corrections were made:
 - **Mass changes.** One commit that reformats, renames or moves a whole module
   makes its author look like the module's expert. If the repository has
   `.git-blame-ignore-revs`, leave out the commits it lists. Otherwise look at the
-  largest commits in the window (`git log --no-merges --since='6 months ago'
-  --shortstat --format='%h %an %s' -- <module path>`) and leave out those that only
-  reformat, rename or move, naming them.
+  largest commits in the window (`git log origin/<default> --no-merges
+  --since='6 months ago' --shortstat --format='%H %an %s' -- <module path>`) and
+  leave out those that only reformat, rename or move, naming them by their full
+  hash, which the hotspot ranking in a takeover needs too.
 - **One person, several identities.** People commit under more than one name or
-  address. `git shortlog -sne HEAD` shows the addresses so the identities can be
+  address. `git shortlog -sne origin/<default>` shows the addresses so the identities can be
   merged, and `.mailmap` may already merge them. Use the addresses to merge, and
   never copy them into the guide.
 - **People who have left.** History cannot tell who is still on the project. Give
@@ -61,7 +62,14 @@ corrections were made:
 
 `CODEOWNERS` is the team's own declaration and comes first where it exists. When it
 and the history disagree, show both: a `CODEOWNERS` file nobody has updated since
-the team changed is common, and worth reporting as a gap. A shallow clone has
+the team changed is common, and worth reporting as a gap. So is a module covered only by a
+catch-all rule, such as `*` assigned to a few teams: for that module it names no
+one, so it does not come first; report it as a gap and let the history lead its
+row. A more specific rule later in the file still comes first for the paths it
+matches, because the last matching pattern wins. On GitLab, a file split into
+`[Section]` headings applies that rule within each section, and a path matched in
+several sections has the owners of each: keep every section's owners, and call a
+module catch-all-only only if no section has a more specific rule for it. A shallow clone has
 almost no history to count (`git rev-parse --is-shallow-repository` prints
 `true`); say so rather than ranking the few commits it holds.
 

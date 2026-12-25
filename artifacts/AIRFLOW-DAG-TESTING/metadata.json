@@ -1,0 +1,25 @@
+{
+  "id": "AIRFLOW-DAG-TESTING",
+  "version": "0.1.0",
+  "source_path": "artifacts/AIRFLOW-DAG-TESTING",
+  "applies_to": {
+    "frameworks": ["airflow"]
+  },
+  "strength": "on-demand",
+  "topics": ["testing"],
+  "scope": "project",
+  "requires": {
+    "tools": ["Python environment with the deployment's Airflow and provider versions installed, and pytest"]
+  },
+  "presentation": {
+    "name": "Test Airflow DAGs before they reach the scheduler",
+    "summary": "Tests Airflow DAGs in layers the scheduler would otherwise test first: an import test that matches production, assertions on the dependencies and trigger rules that matter, callables tested without an Airflow context, and one full run with dag.test().",
+    "benefits": [
+      "Runs the import test with production's Airflow and provider versions and cluster policies",
+      "Fails the build on Variable reads and slow work at import time, and on graphs that change between parses",
+      "Asserts the dependencies and trigger rules that matter instead of snapshotting the whole graph",
+      "Tests task callables with an explicit data interval, with no scheduler or task context",
+      "Runs a whole DAG once with dag.test() against non-production connections, and says what still needs a deployment"
+    ]
+  }
+}
