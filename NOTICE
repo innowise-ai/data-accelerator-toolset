@@ -533,6 +533,34 @@ green run does not prove. The dbt statements were run with dbt Core 1.12 and
 dbt-duckdb 1.11 on DuckDB, and the SQLFluff configuration with SQLFluff 4.5 and
 sqlfluff-templater-dbt.
 
+<<<<<<< HEAD
+PIPELINE-OBSERVABILITY-DESIGN: upstream's skill is a short checklist of the four
+signals (freshness, volume, quality, run health), a five-step workflow, one
+freshness query and a list of pitfalls. The artifact keeps the four signals, an
+SLA for each dataset that drives decisions, stored run metrics, trailing
+baselines rather than fixed thresholds, alerts that name the dataset, the breach,
+the blast radius, a runbook and an owner, grouping and deduplication, and the
+point that every job succeeding does not mean the data is fine, rewritten as
+prose that explains why each one matters. Upstream's volume check compares a
+day with the mean of the previous days; the artifact uses the median of the same
+weekday instead, because one outage day pulls a mean for weeks and a weekly
+pattern makes every Monday an anomaly against the average of the week, and adds
+a minimum history and an absolute floor. Upstream's freshness query was not
+carried over, and of its list of tools only the open-source ones are named; the
+list included a paid product, which this catalog does not assume. Content was added that upstream does not contain,
+including choosing the datasets with their readers, setting the SLA from when
+the reader needs the data rather than when the pipeline finishes, recording "no
+SLA agreed" instead of guessing one, the two clocks of freshness, quiet periods
+and late-arriving data, running freshness checks outside the pipeline they
+watch, volume in both directions and zero rows, quality as a rate, a run metrics
+table written on failure as well as success and keyed for idempotent writes,
+existing sources of run history in dbt and Airflow, replaying a rule against
+history before enabling it, resetting a baseline after an expected change,
+grouping alerts by lineage and alerting after the last retry, tuning by whether
+anyone acted on an alert, and the Airflow 3 replacement of SLAs by Deadline
+Alerts. The baseline query was run on DuckDB 2.0, and the dbt and Airflow
+statements were checked against their documentation.
+=======
 DELTA-TABLE-MAINTENANCE: upstream's skill is a short checklist for Databricks
 pipelines covering Delta and Unity Catalog, Auto Loader, medallion layers,
 MERGE, OPTIMIZE and Z-ORDER, Photon and job clusters, with a list of pitfalls.
@@ -559,6 +587,7 @@ partition-only OPTIMIZE predicate, Z-ORDER rewriting already ordered files, the
 safety check refusing a RETAIN shorter than the table's retention property,
 VACUUM deleting an untracked file but not a `_checkpoints` directory, the
 clustering limits, and time travel still reaching deleted rows after REORG PURGE.
+>>>>>>> origin/main
 
 Artifacts derived from this source:
 
@@ -568,6 +597,7 @@ Artifacts derived from this source:
   DELTA-TABLE-MAINTENANCE    <- skills/engineering-databricks-pipelines
   IDEMPOTENT-WRITE-DESIGN    <- skills/writing-idempotent-transformations
   MEDALLION-LAYER-BOUNDARIES <- skills/designing-medallion-architecture
+  PIPELINE-OBSERVABILITY-DESIGN <- skills/implementing-pipeline-observability
   SCHEMA-EVOLUTION-PLANNING  <- skills/handling-schema-evolution
   SPARK-JOB-TUNING <- skills/optimizing-pyspark-jobs
                       skills/optimizing-sql-queries/references/ENGINES.md

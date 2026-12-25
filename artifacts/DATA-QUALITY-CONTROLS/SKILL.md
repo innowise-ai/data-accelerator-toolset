@@ -30,6 +30,10 @@ This skill covers designing and building these controls. Its neighbours:
   built here runs on every publish; that review is a judgement made once.
 - Choosing which tests a change needs is
   [pipeline-check-selection](../PIPELINE-CHECK-SELECTION/SKILL.md).
+- Monitoring every run for freshness, volume and run health, and alerting on a
+  breached SLA, is
+  [pipeline-observability-design](../PIPELINE-OBSERVABILITY-DESIGN/SKILL.md). The
+  quarantine rates and scores built here are one of the signals it watches.
 - Column tests on dbt models are
   [dbt-model-testing](../DBT-MODEL-TESTING/SKILL.md). A failing dbt test fails the
   model, not one record; see [references/dbt.md](references/dbt.md) for building

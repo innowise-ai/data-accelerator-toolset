@@ -1,0 +1,23 @@
+{
+  "id": "PIPELINE-OBSERVABILITY-DESIGN",
+  "version": "0.1.0",
+  "source_path": "artifacts/PIPELINE-OBSERVABILITY-DESIGN",
+  "applies_to": {},
+  "strength": "on-demand",
+  "topics": ["data-quality", "orchestration"],
+  "scope": "project",
+  "requires": {
+    "access": ["Read access to the monitored tables and to run history (dbt artifacts, orchestrator metadata) to measure current freshness, volume and duration before setting thresholds"]
+  },
+  "presentation": {
+    "name": "Set up pipeline monitoring that catches stale or wrong data first",
+    "summary": "Designs the standing monitoring of data pipelines: an SLA for each dataset people act on, freshness, volume, quality and run-health signals, stored run metrics, thresholds from trailing baselines, and alerts an on-call engineer can act on, so the dataset's owner learns of a problem before its readers do.",
+    "benefits": [
+      "Sets an SLA for each dataset that drives a decision, from when its readers need it rather than when the pipeline happens to finish",
+      "Measures freshness from the data's own timestamps, on a schedule that still runs when the pipeline does not",
+      "Stores a metrics row for every run attempt, failures included, so creeping duration and shrinking volume show up in history",
+      "Compares volume with the median of the same weekday in recent weeks instead of a fixed number",
+      "Sends one alert per upstream failure, naming the dataset, the breach, the blast radius, a runbook and an owner"
+    ]
+  }
+}
