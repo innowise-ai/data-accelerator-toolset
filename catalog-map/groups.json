@@ -79,11 +79,20 @@
   "Data engineering",
   "Databricks"
  ],
+ "DELTA-TABLE-MAINTENANCE": [
+  ["Data engineering", "Databricks"],
+  ["Data engineering", "Spark"],
+  ["Database administration", "Databricks"]
+ ],
  "DATABRICKS-UNITY-CATALOG-ACCESS-CHANGE": [
   ["Data engineering", "Databricks"],
   ["Database administration", "Databricks"]
  ],
  "AIRFLOW-DAG-STRUCTURE": [
+  "Data engineering",
+  "Airflow"
+ ],
+ "AIRFLOW-DAG-TESTING": [
   "Data engineering",
   "Airflow"
  ],
