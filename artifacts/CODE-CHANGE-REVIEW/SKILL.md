@@ -169,8 +169,9 @@ build once, from scratch, on a small fixture. For such a change, also answer:
   the rows the first one wrote.
 - **Does the grain hold?** Trace one row through the change; at each join, what is
   unique on the other side.
-- **For an incremental model:** does `unique_key` match the grain, which column
-  the incremental filter reads, what absorbs late rows, and whether rows already
+- **For an incremental model:** does `unique_key` fit the strategy (the grain
+  for `merge`, the window column for `delete+insert` by window), which column the
+  incremental filter reads, what absorbs late rows, and whether rows already
   loaded need the new logic.
 - **What does it cost per run, times runs per day?** Correct and expensive is
   still a finding.

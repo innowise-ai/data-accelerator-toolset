@@ -19,20 +19,34 @@ block and `is_incremental()` all decide the final SQL, and a reviewer reading
 only the template is guessing at it.
 
 ```bash
-dbt compile --select fct_orders        # writes target/compiled/<project>/models/.../fct_orders.sql
+dbt compile --select fct_orders --target dev   # writes target/compiled/<project>/models/.../fct_orders.sql
 ```
+
+Compiling is not read-only. `dbt compile` connects to the target and runs every
+query the Jinja issues to render itself: introspection, and any `run_query` or
+`statement` call in a macro, including one the diff adds. A side-effecting
+statement there runs during the compile. So compile and run the branch under
+review only against a development or CI target, in a schema that can be thrown
+away, with a role that cannot write anywhere else. Never point it at production,
+and ask the user before any `dbt run` or `dbt build`, which write tables.
 
 Two details change what the compiled file shows:
 
 - **`is_incremental()` is resolved at compile time against the target.**
   Compiled against a schema where the model does not exist yet, the result is
-  the full-refresh query and the incremental filter is absent. Compile against a
-  target where the model is built, or read both branches in the source, before
-  judging the filter.
-- **`target/compiled/` holds the `SELECT`, not the write.** The `MERGE`,
-  `DELETE` or `INSERT OVERWRITE` the materialization wraps around it appears in
-  `target/run/` after the model has been run. That is where to see what an
-  incremental run deletes and whether the adapter runs it in one transaction.
+  the full-refresh query and the incremental filter is absent. Build the model
+  once in the disposable schema and compile again, or read both branches in the
+  source, before judging the filter.
+- **`target/compiled/` holds the `SELECT`, not the write.** After a run,
+  `target/run/` holds the materialization's main statement, which for most
+  strategies is the `MERGE`, the `DELETE` and `INSERT`, or the
+  `INSERT OVERWRITE`. It is not the whole story: dbt writes only the statement
+  named `main` there. The default incremental materialization, which PostgreSQL
+  and Redshift use, issues `BEGIN` and `COMMIT` outside that statement, and a
+  strategy that runs several statements can leave only one of them in the file.
+  The full list, with the transaction boundaries, is in `logs/dbt.log`. Read it
+  there before reporting what an incremental run deletes or that it is not
+  atomic.
 
 A change to a macro is small in the diff and large in effect, the data version
 of the shared helper in the blast-radius section. List the models it reaches
@@ -51,19 +65,34 @@ probably not idempotent, and that is a finding even before a failure is traced.
 
 The signs are usually visible in the diff:
 
-- an `INSERT` or `append` with no delete or overwrite of the same window first;
-- an incremental model with no `unique_key`, which appends on most adapters;
+- an `INSERT` or `append` with no delete or overwrite of the same window first,
+  and no record of which units were already loaded;
+- an incremental model with no `unique_key` whose strategy appends, which is the
+  default on most adapters;
 - keys from `uuid()`, a sequence or an identity column, so a merge on them never
   matches the previous run;
 - `current_timestamp` or `now()` in a filter or key rather than only in an audit
   column, so a retry an hour later reads a different window;
 - a watermark read from `max()` of the target, so a partial write moves it and
-  the retry skips what the failed run did not finish.
+  the retry skips what the failed run did not finish;
+- a `DELETE` and an `INSERT` of the same window that do not commit together:
+  separate tasks, autocommit between them, or DDL in between, which commits the
+  delete on its own on Snowflake and MySQL. A failure after the delete leaves the
+  window empty
+  ([atomic delete and insert](../../IDEMPOTENT-WRITE-DESIGN/SKILL.md#delete-and-insert-must-be-one-atomic-step));
+- nothing that stops two runs of the same window from overlapping, such as a
+  manual run beside the scheduled one or a backfill beside the daily load. Each
+  run on its own replaces the window, and together they can write it twice
+  ([two runs at once](../../IDEMPOTENT-WRITE-DESIGN/SKILL.md#two-runs-of-the-same-unit-at-once)).
 
-A `table` materialization or a full overwrite is idempotent by construction, as
-long as its input and ordering are deterministic. Do not raise the re-run
-question as a finding against it. The design side of every item above, and a
-run-twice test that proves the answer, is in
+Some writes are safe by construction, as long as their input and ordering are
+deterministic, and the re-run question is not a finding against them: a `table`
+materialization or a full overwrite; an overwrite of whole partitions or of an
+exact window, such as `insert_overwrite` or Delta's `replaceWhere`, which take no
+`unique_key`; and an append that records each loaded unit, a file name, batch id
+or offset range, in the same transaction as the data and skips a unit already
+recorded. The design side of every item above, and a run-twice test that proves
+the answer, is in
 [idempotent-write-design](../../IDEMPOTENT-WRITE-DESIGN/SKILL.md).
 
 ## Trace one row through the change
@@ -90,9 +119,13 @@ limit 10;
 
 Three smaller shapes change the row count without a join that looks wrong:
 
-- **A condition on the right table of a `LEFT JOIN`, placed in `WHERE`.** It
-  removes the rows that found no match, so the join behaves as an inner join.
-  The condition belongs in the `ON` clause if those rows should stay.
+- **A condition on the right table of a `LEFT JOIN`, placed in `WHERE`, that is
+  not true for NULLs.** `WHERE` is applied after the join, and a row that found no
+  match has NULLs in every right-table column, so `where b.status = 'active'`
+  removes it and the join behaves as an inner join. The condition belongs in the
+  `ON` clause if those rows should stay. A condition that is true for NULLs is a
+  different case: `where b.id is null` keeps only the unmatched rows, a deliberate
+  anti-join, and moving it into `ON` would change the result.
 - **A `DISTINCT`, or a `QUALIFY row_number() ... = 1`, added in the diff.** It
   usually means the author met duplicates. Ask where they came from: if a join
   produced them, the deduplication hides a fan-out and keeps an arbitrary row
@@ -111,24 +144,43 @@ Without one, the next fan-out ships as quietly as this one would have.
 An incremental model has two code paths, and a build from scratch runs only the
 first. The questions for a change to one:
 
-- **Does `unique_key` match the grain** stated above? A key coarser than the grain
-  gives the merge several input rows per key: a key already in the target stops
-  the run with an error on most engines, and a key new to the target inserts every
-  one of them without one, so the first run writes the duplicates and a later run
-  fails. A key finer than the grain, one that includes `updated_at` for instance,
-  turns a changed row into a new row beside the old one.
+- **Does `unique_key` fit the strategy?** What it should be depends on how the
+  strategy uses it.
+  - For `merge`, and other strategies that update rows by key, it should match
+    the grain stated above. A key coarser than the grain gives the merge several
+    input rows per key: a key already in the target stops the run with an error on
+    most engines, and a key new to the target inserts every one of them without
+    one, so the first run writes the duplicates and a later run fails. A key finer
+    than the grain, one that includes `updated_at` for instance, turns a changed
+    row into a new row beside the old one.
+  - For `delete+insert` that replaces a window, the key is the window column,
+    such as the day, and coarser than the grain on purpose: dbt deletes every
+    target row whose key appears in the batch, so the window is rebuilt and a row
+    removed from the source goes with it. Asking for the row id here is the
+    wrong fix, because rows removed from the source would then never be deleted.
+    The risk with this strategy is a coarse key that is not the window, such as
+    `customer_id` on a batch of one day's orders: it deletes every earlier row
+    of those customers and inserts only today's, with no error.
+  - `insert_overwrite` takes no `unique_key`; it replaces partitions.
 - **Which column does the `is_incremental()` filter read**, and when does it
   move? An ingestion timestamp moves when the row lands. An event timestamp can
   arrive already in the past and fall below the watermark for good.
 - **Is there a lookback for late rows**, and does the strategy absorb it? A
-  lookback window re-reads rows already loaded; `merge`, `delete+insert` on the
-  window or `insert_overwrite` replaces them, `append` duplicates them.
+  lookback window re-reads rows already loaded; `merge` or `delete+insert` on the
+  window replaces them, `append` duplicates them. `insert_overwrite` replaces
+  whole partitions, not the rows re-read, so its filter has to select whole
+  partitions: a three-hour lookback on a table partitioned by day replaces the
+  day with those three hours and drops the rest of it. Without `partition_by` on
+  Spark and Databricks it replaces the whole table.
 - **Do the rows already in the table need the new logic?** An incremental run
   touches only new rows. A change to a calculation leaves every earlier row
   computed the old way, so the table mixes two definitions with no column saying
-  which is which. The change needs a full refresh or a planned backfill, and the
-  PR should say which; [backfill-planning](../../BACKFILL-PLANNING/SKILL.md) covers
-  the second.
+  which is which. The PR should say how they are rebuilt. A full refresh rebuilds
+  from what the source holds now, so it is the answer only when the source still
+  holds the whole history; with 90 days in the source and three years in the
+  table it erases the rest, and such a model should carry `full_refresh: false`.
+  Otherwise the answer is a planned backfill of the affected windows;
+  [backfill-planning](../../BACKFILL-PLANNING/SKILL.md) covers both.
 - **Was the incremental path exercised?** CI that builds the model once has never
   run the filter. A second run of the model against the first, with the row
   counts compared, is the evidence.
@@ -144,11 +196,13 @@ one run scans by how often it runs before deciding whether it matters: an extra
 gigabyte nightly is noise, the same query every fifteen minutes is not.
 
 - **`SELECT *` that reaches a wide table's output.** Columnar engines bill and
-  read by the columns a query touches, so a final `SELECT *` from a wide source,
-  or a view consumers query, reads every column for every reader. An import CTE
-  such as `select * from {{ ref('stg_orders') }}` followed by a final select of
-  named columns is not the same case: the optimizer prunes the unused columns,
-  and flagging it is noise.
+  read by the columns a query touches, so a final `SELECT *` from a wide source
+  in a model built as a table or incremental reads and writes every column on
+  each run, including the ones no reader uses. Two cases are not findings. Through
+  a view, columns are pruned: a view costs what its readers select, and only a
+  reader that itself selects `*` reads every column. An import CTE such as
+  `select * from {{ ref('stg_orders') }}` followed by a final select of named
+  columns is pruned the same way, and flagging it is noise.
 - **An expression on the partition or clustering column.** `WHERE
   to_char(order_date, 'YYYY-MM') = '2026-01'` asks the engine to compute a value
   for every row before it can filter, and whether it can still prune depends on
@@ -161,11 +215,22 @@ gigabyte nightly is noise, the same query every fifteen minutes is not.
   switched to `table`, a join to a full history table where one day of it is
   needed, or a `view` over large tables that every downstream model recomputes.
 
-Measure instead of estimating when the engine allows it. BigQuery's
-`bq query --dry_run` reports the bytes a query would process. Snowflake's
-`EXPLAIN` gives `partitionsTotal` and `partitionsAssigned`. Spark's
-`df.explain()` lists `PartitionFilters` on the file scan, empty when nothing
-prunes. A cost finding with a number in it gets fixed; "this could be expensive"
+Measure instead of estimating when the engine allows it, and know what each
+number leaves out:
+
+- BigQuery's `bq query --dry_run` reports the bytes a query would process. On a
+  clustered table that is an upper bound, since block pruning by the clustering
+  columns happens only when the query runs. `total_bytes_billed` of runs that
+  already happened, in `INFORMATION_SCHEMA.JOBS`, is the measured figure.
+- Snowflake's `EXPLAIN` gives `partitionsTotal` and `partitionsAssigned`.
+- Spark's `df.explain()` lists `PartitionFilters` on the file scan, empty when no
+  partition is pruned. That is not proof of a full scan: on Delta, file-level
+  data skipping by column statistics, liquid clustering or Z-ORDER can still
+  skip most files without a partition filter. The scan node's
+  `number of files read` in the Spark UI, against `numFiles` from
+  `DESCRIBE DETAIL`, shows what was skipped.
+
+A cost finding with a number in it gets fixed; "this could be expensive"
 does not. It is usually `Should fix`, and `Blocking` only when the scale is
 already known to be unacceptable.
 

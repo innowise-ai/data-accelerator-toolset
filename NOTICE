@@ -533,14 +533,18 @@ and whether a function on a partition column defeats pruning depends on the
 engine and the function. Upstream's advice to reject a blind append and require
 a merge or an overwrite became the question of what the second run does, since
 an append that records what it loaded can also be safe. Content was added that
-upstream does not contain, including when is_incremental() is resolved and where
-the executed MERGE or DELETE appears, listing the models a macro change reaches
-with state:modified, what a non-unique or too-fine unique_key does, a condition
-on the right table of a LEFT JOIN in WHERE, a DISTINCT added to hide a fan-out,
-rows already loaded under the old logic of an incremental model, measuring scan
-cost per engine, rotating a committed secret rather than deleting it, and rows
-for the review report. The dbt statements were run with dbt-core 1.12 and
-dbt-duckdb 1.11.
+upstream does not contain, including compiling only against a disposable
+target because compiling runs the macros' queries, when is_incremental() is
+resolved, where the executed MERGE or DELETE and the transaction boundaries
+appear, listing the models a macro change reaches with state:modified, a delete
+and insert that do not commit together and overlapping runs of one window, the
+unique_key each strategy needs, a condition on the right table of a LEFT JOIN in
+WHERE as opposed to an anti-join, a DISTINCT added to hide a fan-out, a lookback
+that does not cover whole partitions under insert_overwrite, rows already loaded
+under the old logic of an incremental model and when a full refresh would erase
+history, measuring scan cost per engine and what each measurement leaves out,
+rotating a committed secret rather than deleting it, and rows for the review
+report. The dbt statements were run with dbt-core 1.12 and dbt-duckdb 1.11.
 
 DBT-SLIM-CI-SETUP: upstream's skill is a short checklist of a CI workflow, a
 Slim CI sketch for GitHub Actions, a SQLFluff configuration, environment
