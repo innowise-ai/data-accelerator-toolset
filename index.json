@@ -124,7 +124,7 @@
     },
     {
       "id": "CODE-CHANGE-REVIEW",
-      "version": "0.2.2",
+      "version": "0.3.0",
       "source_path": "artifacts/CODE-CHANGE-REVIEW",
       "applies_to": {},
       "strength": "on-demand",
@@ -132,14 +132,15 @@
       "scope": "project",
       "presentation": {
         "name": "Review a code change for correctness and risk",
-        "summary": "Reviews a code change for correctness, risk, test coverage and backward compatibility.",
+        "summary": "Reviews a code change for correctness, risk, test coverage and backward compatibility, and a data change for re-run safety, grain and cost.",
         "benefits": [
           "Establishes what the change is supposed to do before judging whether it does it",
           "Separates blocking defects from preferences, so findings are actionable",
           "Checks backward compatibility for callers the diff does not show",
           "Reports unverified areas instead of implying the whole change was checked",
           "Accounts for every file in the diff, so a skipped file cannot pass as a reviewed one",
-          "Re-checks findings before reporting and drops only those the code disproves"
+          "Re-checks findings before reporting and drops only those the code disproves",
+          "For a change that writes data, asks what a re-run does, whether the grain holds and what each run costs"
         ]
       }
     },
@@ -415,7 +416,7 @@
     },
     {
       "id": "DBT-LAYER-BOUNDARIES",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "source_path": "artifacts/DBT-LAYER-BOUNDARIES",
       "applies_to": {
         "frameworks": ["dbt"]
@@ -533,7 +534,7 @@
     },
     {
       "id": "DBT-MODEL-TESTING",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "source_path": "artifacts/DBT-MODEL-TESTING",
       "applies_to": {
         "frameworks": ["dbt"]
@@ -546,8 +547,8 @@
         "access": ["Warehouse credentials in profiles.yml for a target the agent may build into"]
       },
       "presentation": {
-        "name": "Pick dbt schema tests for each column role",
-        "summary": "Picks dbt schema tests that catch real defects for each column role.",
+        "name": "Pick dbt data tests for each column role",
+        "summary": "Picks dbt data tests that catch real defects for each column role.",
         "benefits": [
           "Chooses tests by what the column is, not by habit",
           "Covers keys, relationships and accepted values where they matter",
