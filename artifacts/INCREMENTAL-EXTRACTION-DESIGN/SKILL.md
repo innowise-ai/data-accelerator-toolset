@@ -188,9 +188,16 @@ in the first minutes can change while it reads the rest. The highest
 its rows skips it. Set the first incremental position to the time the initial
 load started, on the source's clock, minus the commit lag; the first
 incremental runs then re-read everything changed during the load, which the
-idempotent load absorbs. A load read from one consistent snapshot (a single
-`REPEATABLE READ` transaction, or an export taken at a known log position)
-gives an exact starting point instead.
+idempotent load absorbs. A load read from one consistent snapshot narrows the
+re-read but does not remove the lag. The option that gives a snapshot depends
+on the engine: `REPEATABLE READ` in PostgreSQL and MySQL InnoDB, `SNAPSHOT`
+isolation in SQL Server (where `REPEATABLE READ` instead holds shared locks on
+every row read until the end and blocks the application's updates), or an
+export taken at a known log position. A transaction open for hours has its own
+cost on the source; in PostgreSQL it stops vacuum, as
+[postgres-source-extraction](../POSTGRES-SOURCE-EXTRACTION/SKILL.md#long-transactions)
+explains, so ask the owners first. Even then, start from the snapshot's time
+minus the commit lag: a row stamped before the snapshot can commit after it.
 
 Order matters more than storage. Land the batch durably first, then advance the
 position. If the job crashes between the two, the next run reads the same rows
@@ -252,10 +259,16 @@ version of a row, a (key, watermark value) pair, find the run that first landed
 it, and measure how far its watermark was below the position stored when that
 run started: that distance is the overlap it needed. A version at or above the
 stored position needed none, however long it waited for the next run. Leave out
-the initial load and backfills, whose rows are old by design. Take the high
-percentiles over a few weeks, including month-end and any reprocessing, and set
-the overlap above the maximum with margin. The cost is
-re-reading the overlap on every run, so a three-day overlap on an hourly job
+the initial load and backfills, whose rows are old by design. This distance
+can never exceed the overlap in use, because rows below it are never read: with
+a 2-hour overlap an update 5 hours late is not landed and not measured, and
+with no overlap every distance is zero. So measure with a deliberately wide
+overlap first, for a few weeks, or take the lateness from the key-and-hash
+comparison, which does not depend on the overlap. Take the high percentiles,
+including month-end and any reprocessing, and set the overlap above the
+maximum with margin. Later on, a measured maximum close to the current overlap
+is a sign that rows beyond it are being missed, not the real maximum. The cost
+is re-reading the overlap on every run, so a three-day overlap on an hourly job
 reads each row seventy-two times; when the lateness is that long, a daily run
 with a wide overlap plus an hourly run with a narrow one is usually cheaper.
 
@@ -290,8 +303,12 @@ deletes, there are three ways, in order of cost to the source:
 
 A source that truncates and reloads a table, or rebuilds it under the same
 name, breaks every watermark at once: positions jump or go backwards and keys
-are reused. Detect it (row count down sharply, position below the stored one)
-and fall back to a full snapshot rather than continuing incrementally.
+are reused. The stored position never goes down by the rule above, and an
+overlapped run reads below it as normal, so neither is the signal. Compare the
+source's own `max(updated_at)` with the stored position, together with its row
+count: a source maximum below the stored position, or a row count down
+sharply, means the table was rebuilt. Fall back to a full snapshot rather than
+continuing incrementally.
 
 ## Land raw data immutably, transform downstream
 
@@ -318,21 +335,25 @@ drop, and know that adding a column later needs a re-read of the rows that
 already landed without it.
 
 Make each raw batch replaceable as a unit until it completes. Write it under a
-path or partition keyed by the source table and window, with the run id as a
-column, to a temporary name first, and make it visible only when complete. A
-rename does that only where the file system makes it atomic (HDFS, a local
-disk). On object storage such as S3 a directory rename is a copy that can fail
-halfway and that readers can see in progress, so publish with a table-format
-commit (Delta Lake, Iceberg) or a marker file written last that readers check.
-A failed run then leaves either nothing or a whole batch, and a re-run of a
-window whose batch never completed replaces the partial one.
+path or partition keyed by the source table, the window and a batch number,
+with the run id as a column, to a temporary name first, and make it visible
+only when complete. A rename does that only where the file system makes it
+atomic (HDFS, a local disk). On object storage such as S3 a directory rename
+is a copy that can fail halfway and that readers can see in progress, so
+publish with a table-format commit (Delta Lake, Iceberg) or a marker file
+written last that readers check.
+A failed run then leaves either nothing or a whole batch. A retry of a batch
+that never completed reuses its number and replaces the partial one; a re-read
+of a window whose batch completed takes the next number, so a re-read that
+fails halfway can never touch the completed batch, and the completed batch's
+marker never makes the new one's partial files visible.
 
 A completed batch is never overwritten. A re-read of the same window returns
 the source's versions as they are now, not as they were then: a row stamped
 10:05 and updated again at 12:00 has left the 10:00-11:00 window, so
 overwriting that batch would delete the only copy of its 10:05 version. Land a
-re-read of a completed window as a new batch beside the first, and let the next
-layer deduplicate.
+re-read of a completed window as a new batch, under the next batch number, and
+let the next layer deduplicate.
 
 ## APIs
 
@@ -376,7 +397,11 @@ token that expired mid-run gets one token refresh and one retry. Do not retry
 the rest; they will fail the same way and burn the quota.
 
 When the response has a `Retry-After` header, wait what it says; it is either
-a number of seconds or an HTTP date. Otherwise back off exponentially with
+a number of seconds or an HTTP date. Otherwise wait for the reset the API
+documents in its own header: GitHub, for one, says not to retry while
+`x-ratelimit-remaining` is 0 until the UTC epoch second in `x-ratelimit-reset`.
+Retrying before the reset only spends the capped attempts on a quota that is
+still empty. Only when neither header is present, back off exponentially with
 jitter: wait a random time between zero and `min(cap, base * 2 ** attempt)`.
 Without the randomness, workers that failed together retry together, and the
 API sees the same spike again at each step. Cap the attempts and the total
@@ -495,9 +520,9 @@ way. Before relying on one for a source, find out:
 - **Run the same window twice against a frozen source** (a copy, or a window
   nothing writes to any more, as
   [idempotent-write-design](../IDEMPOTENT-WRITE-DESIGN/SKILL.md) describes).
-  A re-run of a batch that never completed replaces it; a re-read of a
-  completed window lands as a second batch; either way the deduplicated layer
-  is unchanged by the second run.
+  A retry of a batch that never completed replaces it under the same batch
+  number; a re-read of a completed window lands under the next one; either
+  way the deduplicated layer is unchanged by the second run.
 - **Kill a run mid-way and resume it.** The result equals an uninterrupted run:
   no missing pages, and repeated ones absorbed.
 - **Compare with the source.** The key-and-hash comparison from
