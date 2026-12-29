@@ -43,8 +43,9 @@ Neighbours:
 
 The agent reads the legacy system: its code, its scheduler and its query
 history. It builds dbt models into a development target. It does not disable
-legacy jobs, revoke grants, rename or drop legacy objects, or repoint a
-consumer. Those steps change what other people see. The agent prepares the
+legacy jobs, revoke grants, rename or drop legacy objects, switch on auditing or
+query logging, or repoint a consumer. Those steps change the legacy system or
+what other people see. The agent prepares the
 statements and the plan for each one, and the owner of the legacy system runs
 them.
 
@@ -55,7 +56,7 @@ are hidden looks unread. Ask for these grants before the inventory starts:
 
 | Legacy engine | Grants beyond reading the data |
 |---|---|
-| SQL Server | `VIEW SERVER STATE` for the usage DMVs, `VIEW DATABASE STATE` for Query Store, `SQLAgentReaderRole` in `msdb` for the Agent jobs, and read access to the audit files if SQL Server Audit is used |
+| SQL Server | `VIEW DEFINITION` to read procedure and view code and to query `sys.sql_expression_dependencies`, `VIEW SERVER STATE` for the usage DMVs, `VIEW DATABASE STATE` for Query Store, `SQLAgentReaderRole` in `msdb` for the Agent jobs. Reading SQL Server Audit with `sys.fn_get_audit_file` needs `CONTROL SERVER` up to SQL Server 2019 and `VIEW SERVER SECURITY AUDIT` from 2022. `CONTROL SERVER` goes far beyond reading, so ask the owner for an export of the audit instead |
 | Oracle | `SELECT_CATALOG_ROLE` or `SELECT` on the `DBA_HIST_*` views, and `AUDIT_VIEWER` for `UNIFIED_AUDIT_TRAIL` |
 | Teradata | `SELECT` on the DBQL views (`DBC.QryLogV`, `DBC.QryLogObjectsV`) |
 | PostgreSQL | `pg_read_all_stats`, without which `pg_stat_statements` hides the text of other users' statements |
@@ -97,9 +98,10 @@ whom:
 
 None of these is complete by default. An empty result means that nothing was
 recorded, not that nothing reads the table. Where the default records are thin,
-switch on the source that records identity (an audit policy, an Extended Events
-session, DBQL object logging) at the start of the inventory, so that it covers
-as much of the business calendar as possible.
+prepare the statement that switches on a source that records identity (an audit
+policy, an Extended Events session, DBQL object logging) and ask the owner to
+run it at the start of the inventory, so that it covers as much of the business
+calendar as possible.
 
 **The window has to cover the business calendar.** A job read only at quarter-end
 or at year-end close looks dead in any 30-day window. Those are often the jobs
@@ -453,20 +455,35 @@ How a consumer moves depends on whether it can still find the old name:
   is then gone, including history its sources no longer hold, and every consumer
   of that name moves at once. Use one of two layouts:
 
-  - **The owner moves the legacy table first.** The owner renames it, for
-    example to `orders_legacy`, and repoints the legacy job at the new name.
-    The model then takes the old name.
   - **A schema that consumers resolve first.** The model lives in a schema that
     comes before the legacy schema in the consumers' search path or default
     schema. Each consumer moves when its own resolution order changes, and the
-    legacy table stays where it was.
+    legacy table stays where it was. Prefer this layout whenever consumers have
+    to move one at a time.
+  - **The owner moves the legacy table first.** The owner renames it, for
+    example to `orders_legacy`, and repoints the legacy job at the new name.
+    The model then takes the old name. Every consumer of the old name moves at
+    once, so this suits a name with a single consumer or consumers that move
+    together. On PostgreSQL, consumers that read through an existing view do
+    not move at all, because the view still points at the renamed table (see
+    [Make outputs fail when read](#make-outputs-fail-when-read)). Those views
+    have to be recreated over the model.
 
-Until the legacy job is decommissioned, rolling a consumer back is repointing it.
-With a compatibility model under the old name, the owner rolls back by giving
-the name back to the legacy table, or by restoring the consumer's resolution
-order. The legacy table is still current because the job still refreshes it
-under its new name or in its own schema. That is the reason the legacy job keeps running through the consumer
-move, and the reason decommissioning is the point of no return.
+Until the legacy job is decommissioned, rolling a consumer back is repointing
+it. With the first layout, rollback is restoring the consumer's resolution
+order. With the second, the legacy table cannot simply take the old name back,
+because the next `dbt build` would replace it as described above. The owner
+rolls back in this order:
+
+1. Disable or remove the compatibility model, and deploy that change so that no
+   scheduled run builds it again.
+2. Drop the model's relation under the old name.
+3. Rename the legacy table back to the old name.
+4. Point the legacy job at the old name again.
+
+Either way, the legacy table is still current because the job still refreshes
+it. That is the reason the legacy job keeps running through the consumer move,
+and the reason decommissioning is the point of no return.
 
 ## Decommission the legacy path
 
@@ -519,10 +536,11 @@ with the table.
 
 A revoked read grant is weaker. In SQL Server, a view or procedure with the same
 owner as the table keeps reading it, because ownership chaining skips the
-permission check on the table. A grant through another role, or to `public`, survives a revoke from one role.
-Before relying on a revoke, list the views and procedures that reference the
-table (`sys.sql_expression_dependencies` in SQL Server, `DBA_DEPENDENCIES` in
-Oracle) and every role and user that can still read it.
+permission check on the table. A grant through another role, or to `public`,
+survives a revoke from one role. Before relying on a revoke, list the views and
+procedures that reference the table (`sys.sql_expression_dependencies` in SQL
+Server, `DBA_DEPENDENCIES` in Oracle) and every role and user that can still
+read it.
 
 Undoing it takes more than restoring the name or the grant. The job was switched
 off with it, so its data stopped on that day. Restoring means re-running the job,

@@ -100,7 +100,11 @@ last depend on how the lookup query orders its rows, which is the tie-break to
 state. Use all values returns every matching row and ports as an ordinary
 one-to-many left join. A connected Lookup gives a row with no match the default
 value of each return port, which is null unless the port sets one. Port a set
-default as a `coalesce`, not as a null. A lookup SQL override or a lookup source
+default by testing for the match, as in
+`case when ref.customer_id is null then 'UNKNOWN' else ref.tier end`, not with a
+`coalesce`. The default applies only when nothing matched, and a `coalesce` would
+also replace a null in a row that did match: a customer that matched with a null
+tier stays null in the legacy output. A lookup SQL override or a lookup source
 filter can carry a business rule of its own.
 
 **Aggregator.** A port that is neither grouped by nor aggregated returns the value
@@ -129,5 +133,5 @@ The value a session uses can come from the parameter file instead, which takes
 precedence over the repository, so read the parameter file first and the
 repository value second. The port's incremental logic replaces the watermark.
 Set the dbt model's starting point when its history is loaded, at the point the
-loaded history ends, before the parallel run and not at cutover: by cutover the model has been running
-incrementally for the whole parallel run.
+loaded history ends, before the parallel run and not at cutover: by cutover the
+model has been running incrementally for the whole parallel run.
