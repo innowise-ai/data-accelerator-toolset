@@ -18,8 +18,10 @@ description:
 servers:
   - server: landing
     type: s3
-    # {model} is read by the datacontract CLI, not by the standard: one folder per table.
-    location: s3://example-landing/purchasing/{model}/*.csv
+    # One delivery, not the whole folder: the keys below are unique within one file only.
+    # {model} is replaced with the table name by the datacontract CLI, not by the standard.
+    # ${DELIVERY_DATE} is an ODCS variable, taken from the environment, such as 2026-12-29.
+    location: s3://example-landing/purchasing/{model}/${DELIVERY_DATE}.csv
     format: csv
     encoding: UTF-8
 
@@ -58,6 +60,8 @@ slaProperties:
   # The arrival of the file is what gets checked.
 
 customProperties:
+  - property: redelivery
+    value: "A file the platform rejects is sent again within one working day, under the same name and complete. It replaces the earlier file and does not add to it."
   - property: changeNoticeDays
     value: 14
     description: "A breaking change is announced on purchasing-changes at least 14 days ahead, with the new version of this contract."

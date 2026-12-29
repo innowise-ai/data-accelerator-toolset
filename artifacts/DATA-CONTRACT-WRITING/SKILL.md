@@ -189,17 +189,24 @@ that made it.
   readable but not listed should be named as unsupported or hidden behind a view.
 - **Freshness and ready-by time**, set looser than what the sources promise plus
   the pipeline's own run time. A table cannot be fresher than its inputs, so a
-  tighter promise is already broken on the day it is made.
+  tighter promise is already broken on the day it is made. Say what the age is
+  measured on. The age of the newest row grows on every quiet day, so its limit
+  has to cover the longest one, holidays included, and then hides a feed that
+  stopped yesterday. The age of the last completed refresh does not have that
+  problem, provided that a refresh completes only when the day's input arrived.
 - **What may be summed.** Mark each measure as *additive* (sum over anything),
   *semi-additive* (sum over some dimensions only, such as a stock level across
   warehouses but not across days) or *non-additive* (ratios, unit prices,
   distinct counts). For the last two say what to do instead, such as dividing the
-  sum of amounts by the sum of quantities. The wrong total looks as plausible as
+  sum of amounts by the sum of quantities, and within what limits: quantities in
+  different units have no meaningful sum. The wrong total looks as plausible as
   the right one, and no test on the table can catch a consumer's `SUM`.
 - **What is left out**: cancelled rows, tax, the date history starts. Consumers
   find exclusions by reconciling against another report, which is expensive.
-- **Notice period, and how long the old form stays readable** after a breaking
-  change.
+- **What counts as breaking, the notice period, and how long the old form stays
+  readable** afterwards. The list is as necessary here as on the source side, and
+  longer: a different grain, other rows included, or a later ready-by time breaks
+  a consumer while every column stays the same.
 
 Promise to consumers no more than the source contract supports. If the source
 agreed to 14 days' notice, promising consumers 30 days works only when the
@@ -240,22 +247,28 @@ together.
 
 ## Validate it
 
-A contract with a misspelled key can look right and say nothing, so validate
-before showing it to anyone. The open-source `datacontract` CLI
-(`datacontract-cli` on PyPI) carries the ODCS schemas:
+A contract with a misspelled key can look right and say nothing: `requird: true`
+on a column promises nothing at all. So validate before showing it to anyone,
+with a JSON Schema validator and the schema published in the standard's
+repository, which rejects unknown keys on columns:
+
+```bash
+check-jsonschema --schemafile odcs-json-schema-v3.2.0-20261029.json purchasing.odcs.yaml
+```
+
+This is also the check to put in CI. Take a dated schema file like this one: the
+undated file receives fixes in place, so a contract that passed yesterday can
+fail today unchanged.
+
+The open-source `datacontract` CLI (`datacontract-cli` on PyPI) has a lint of its
+own, which is handy while drafting but is not a replacement:
 
 ```bash
 datacontract lint purchasing.odcs.yaml --all-errors
 ```
 
-Any JSON Schema validator does the same job with the schema published in the
-standard's repository. For CI, take a dated file such as
-`odcs-json-schema-v3.2.0-20261029.json`: the undated one receives fixes in place,
-so a contract that passed yesterday can fail today unchanged.
-
-```bash
-check-jsonschema --schemafile odcs-json-schema-v3.2.0-20261029.json purchasing.odcs.yaml
-```
+It reports a misspelled key only as a warning, "unknown fields are ignored", and
+exits with 0 (version 1.3.1). Read its warnings as errors.
 
 Passing says that the file is well formed. It does not say that the data matches
 it. For that, run the contract against one real delivery, which also tests the
@@ -265,9 +278,22 @@ clauses themselves:
 datacontract test purchasing.odcs.yaml --server landing
 ```
 
-This reads the data and needs the credentials for that server. A clause that
-fails on data everyone considers good is wrong, or has the wrong scope. Find that
-out before the meeting.
+This reads the data and needs the credentials for that server. **The server's
+location has to name one delivery.** With a pattern such as `*.csv` the CLI reads
+every file in the folder as one table, and a key that is unique per file fails on
+correct data. The source example takes the date from a variable:
+
+```yaml
+servers:
+  - server: landing
+    type: s3
+    location: s3://example-landing/purchasing/{model}/${DELIVERY_DATE}.csv
+    format: csv
+```
+
+When a clause fails on data everyone considers good, check first that the test
+read what the clause is about. Only then is the clause wrong, or its scope. Find
+that out before the meeting.
 
 ## Say what enforces each clause
 

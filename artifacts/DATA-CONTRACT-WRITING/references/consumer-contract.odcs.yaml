@@ -45,10 +45,10 @@ slaProperties:
     description: "Yesterday's lines are in the table by 07:00 UTC, every day."
   - id: table_freshness
     property: freshness
-    value: 78
+    value: 31
     unit: h
-    element: fct_purchase_order_lines.source_extracted_at
-    description: "The newest source_extracted_at is never older than 78 hours. Lines change on working days only, so the limit covers a weekend."
+    element: fct_purchase_order_lines.refreshed_at
+    description: "The last completed refresh is never older than 31 hours: a refresh for a day completes between 00:00 and 07:00 UTC, so 24 hours plus 7. It promises that the run completed with the day's source files, not that a line changed: a weekend or a holiday brings no new lines."
   - id: history
     property: retention
     value: 7
@@ -60,6 +60,10 @@ customProperties:
   - property: changeNoticeDays
     value: 30
     description: "A breaking change is announced 30 days ahead, and the old column stays readable for that time."
+  - property: breakingChanges
+    value: "Removing, renaming or retyping a column; a new meaning, unit, currency or time zone under an old name; a different grain; other rows included or left out; a measure that may no longer be summed; a later ready-by time or a looser freshness; shorter retention."
+  - property: additiveChanges
+    value: "A new column. Announced, but it needs no notice period."
 
 schema:
   - name: fct_purchase_order_lines
@@ -121,14 +125,21 @@ schema:
         customProperties:
           - property: additivity
             value: non-additive
-            description: "Never sum or average. For a set of lines, divide the sum of net_amount_eur by the sum of quantity."
+            description: "Never sum or average. For several lines of one material_no, divide the sum of net_amount_eur by the sum of quantity. There is no average price across materials, because their units differ."
       - name: source_extracted_at
         logicalType: timestamp
         logicalTypeOptions:
           timezone: true
         physicalType: timestamptz
         required: true
-        description: "When the source wrote the row."
+        description: "When the source wrote the row. Old on a quiet day, so not a measure of freshness."
+      - name: refreshed_at
+        logicalType: timestamp
+        logicalTypeOptions:
+          timezone: true
+        physicalType: timestamptz
+        required: true
+        description: "When the daily refresh ran. The same on every row, because each refresh rebuilds the table, and only after all source files of the day were loaded, empty ones included."
     quality:
       - id: grain
         metric: duplicateValues
