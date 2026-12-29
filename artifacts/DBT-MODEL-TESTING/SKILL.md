@@ -85,7 +85,7 @@ checks cover what is not:
 
 ```sql
 -- tests/generic/row_count_vs_weekday_median.sql
-{% test row_count_vs_weekday_median(model, column_name, min_ratio, weeks=8) %}
+{% test row_count_vs_weekday_median(model, column_name, min_ratio, max_ratio=none, day=none, weeks=8) %}
 
 with daily as (
     select cast({{ column_name }} as date) as day, count(*) as row_count
@@ -95,8 +95,13 @@ with daily as (
 ),
 
 checked as (
+    {% if day %}
+    -- the load that just ran, passed in by the run
+    select cast('{{ day }}' as date) as day
+    {% else %}
     -- yesterday, named explicitly: max(day) would skip a day with no rows at all
     select cast({{ dbt.dateadd('day', -1, dbt.current_timestamp()) }} as date) as day
+    {% endif %}
 ),
 
 baseline as (
@@ -112,38 +117,82 @@ from checked c
 cross join baseline b
 left join daily d on d.day = c.day
 where coalesce(d.row_count, 0) < b.median_rows * {{ min_ratio }}
+{% if max_ratio %}
+   or coalesce(d.row_count, 0) > b.median_rows * {{ max_ratio }}
+{% endif %}
 
 {% endtest %}
 ```
 
-```yaml
-models:
-  - name: fct_orders
-    columns:
-      - name: loaded_at
-        data_tests:
-          - row_count_vs_weekday_median:
-              min_ratio: 0.8
-              config:
-                severity: warn
-          - row_count_vs_weekday_median:
-              min_ratio: 0.4
+```sql
+-- tests/generic/not_empty.sql
+{% test not_empty(model) %}
+select 1 as no_rows where not exists (select 1 from {{ model }})
+{% endtest %}
 ```
 
-The same test twice gives a warning band and a blocking band: 20% under the usual
-count warns, 60% under fails the build. The median keeps one duplicated load in
-the history from making the next bad day look normal. Point it at the load
-timestamp when rows arrive late: counted by business date, yesterday is still
-incomplete this morning and the test warns every day. With no history yet, the
-median is null and the test passes, so a new model needs a few weeks before the
-test means anything. `percentile_cont ... within group` runs on PostgreSQL,
-Snowflake, Redshift, Databricks and DuckDB; BigQuery needs `approx_quantiles`
-instead.
+```yaml
+sources:
+  - name: shop
+    tables:
+      - name: orders
+        data_tests:
+          - not_empty
+        columns:
+          - name: _loaded_at
+            data_tests:
+              - row_count_vs_weekday_median:
+                  min_ratio: 0.8
+                  max_ratio: 1.25
+                  day: "{{ var('load_date', '') }}"
+                  config:
+                    severity: warn
+              - row_count_vs_weekday_median:
+                  min_ratio: 0.4
+                  max_ratio: 1.8
+                  day: "{{ var('load_date', '') }}"
+```
 
-The YAML here is for dbt Core 1.8 and later, which reads tests under
-`data_tests:`. From 1.10, dbt warns that test arguments such as `min_ratio`, `to`
-and `field` belong under an `arguments:` property; the examples keep them flat
-because 1.8 and 1.9 reject `arguments:`.
+The same test twice gives a warning band and a blocking band: 20% under or 25%
+over the usual count warns, 60% under or 80% over fails the build. Both sides
+matter. A partial load falls under the band, and a file ingested twice lands
+near 200% of it; with only a lower bound the second one passes, and if the copy
+got new surrogate keys the uniqueness tests pass as well. The median keeps one
+duplicated load in the history from making the next bad day look normal.
+
+Which day to check depends on the column. On a business date, leave `day` out:
+the test checks yesterday, which suits a source whose day is complete by the
+time the build runs. On a load timestamp, pass the day of the load that just ran,
+here as `--vars '{load_date: 2026-12-29}'` from the orchestrator. The current
+run's rows carry today's date, so "yesterday" would judge the previous load: a
+load that writes a tenth of its rows would be published, and the complete load
+after it blocked in its place. Without the variable the test falls back to
+yesterday, so set it on every scheduled run.
+
+With no history yet, the median is null and the test passes, so a new model needs
+a few weeks before the test means anything. A null median can also mean the table
+is empty: after a full refresh that wrote no rows, `0 < null` is null and both
+bands pass. That is what `not_empty` at `error` is for. `percentile_cont ...
+within group` runs on PostgreSQL, Snowflake, Redshift, Databricks and DuckDB;
+BigQuery needs `approx_quantiles` instead.
+
+The tests sit on the source because a blocking test only stops what runs after
+it. In `dbt build` a model's tests run once the model is built, so when a test on
+`fct_orders` fails, the short `fct_orders` is already live; the failure only
+skips the models downstream of it. A test on the source runs before the staging
+model that selects from it. Keeping a published table at its last good state
+needs a separate publish step: build into a schema nobody reads, test there, and
+swap or copy into the published schema only when the tests pass.
+
+The YAML here is for dbt Core 1.8 through 1.x, which reads tests under
+`data_tests:` and accepts test arguments such as `min_ratio`, `to` and `field`
+flat, next to the test name. From 1.10.8, dbt warns about the flat form and reads
+the arguments nested under an `arguments:` property; 1.10.5 to 1.10.7 read the
+nested form only with the `require_generic_test_arguments_property` flag set to
+`true`, and older versions read only the flat one. dbt Core v2 requires the
+nested form and rejects flat arguments with a validation error. The examples stay
+flat because that form runs on every 1.x version; on 1.10.8 or later, or on v2,
+move each test's arguments under `arguments:` and leave `config:` where it is.
 
 Source-against-target reconciliation, thresholds and the rest of the coverage map
 for a whole pipeline are in
@@ -190,7 +239,8 @@ made the red go away.
 ## Warn or block
 
 `severity: warn` reports without failing the build; `error`, the default, fails
-it, and in `dbt build` everything downstream of the failing model is skipped.
+it, and in `dbt build` the models downstream of the tested model are skipped. The
+tested model itself is already built by then.
 Choose by what a wrong number costs against a late one. Fail the build when wrong
 is worse than late: a duplicated key in a model that feeds billing, an orphaned
 foreign key in a model finance reconciles. Warn when the signal is soft: a source
@@ -205,7 +255,12 @@ on the sources and staging models, and keep the tests on marts for what the
 transformation itself can break: grain after joins, totals after aggregation.
 
 `warn_if` and `error_if` set the thresholds on the number of failing rows, so one
-test can warn on a few and fail on many:
+test can warn on a few and fail on many. The skip rule changes for a test with
+two parents, such as the `relationships` test below, which reads this model and
+`dim_customers`: dbt skips a downstream model only if it depends on both parents.
+When the test fails, a model that reads only this one still builds, orphaned rows
+included, so put the models that must not see orphans downstream of both, or
+check the orphans in the model that would carry them.
 
 ```yaml
       - name: customer_id
