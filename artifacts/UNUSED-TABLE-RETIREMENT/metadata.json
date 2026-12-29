@@ -9,8 +9,8 @@
   "requires": {
     "access": [
       "Snowflake: database roles SNOWFLAKE.GOVERNANCE_VIEWER, OBJECT_VIEWER and USAGE_VIEWER; Enterprise Edition for ACCESS_HISTORY",
-      "BigQuery: roles/bigquery.resourceViewer on the organization (or on each project that queries the data), roles/bigquery.metadataViewer and roles/bigquery.user on the project",
-      "Databricks: USE CATALOG on system, USE SCHEMA and SELECT on system.access, and BROWSE on the catalogs under review",
+      "BigQuery: roles/bigquery.resourceViewer on the organization (or on each project that queries the data), roles/bigquery.metadataViewer and roles/bigquery.user on the project, and enable_info_schema_storage switched on by an admin for table sizes",
+      "Databricks: USE CATALOG on system, USE SCHEMA and SELECT on system.access and system.query, and BROWSE on the catalogs under review",
       "PostgreSQL: a login on the primary and on each read replica, with pg_read_all_stats to see other users' statements"
     ]
   },

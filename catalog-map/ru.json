@@ -1188,8 +1188,8 @@
     "req": {
       "access": [
         "Snowflake: роли базы данных SNOWFLAKE.GOVERNANCE_VIEWER, OBJECT_VIEWER и USAGE_VIEWER; для ACCESS_HISTORY нужна редакция Enterprise",
-        "BigQuery: roles/bigquery.resourceViewer на организацию (или на каждый проект, из которого читают данные), roles/bigquery.metadataViewer и roles/bigquery.user на проект",
-        "Databricks: USE CATALOG на system, USE SCHEMA и SELECT на system.access, BROWSE на проверяемые каталоги",
+        "BigQuery: roles/bigquery.resourceViewer на организацию (или на каждый проект, из которого читают данные), roles/bigquery.metadataViewer и roles/bigquery.user на проект, а для размеров таблиц администратор включает enable_info_schema_storage",
+        "Databricks: USE CATALOG на system, USE SCHEMA и SELECT на system.access и system.query, BROWSE на проверяемые каталоги",
         "PostgreSQL: подключение к основному серверу и к каждой реплике чтения, pg_read_all_stats, чтобы видеть запросы других пользователей"
       ]
     },
