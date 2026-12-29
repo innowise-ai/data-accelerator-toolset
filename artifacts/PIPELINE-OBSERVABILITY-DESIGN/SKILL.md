@@ -154,8 +154,8 @@ for working hours.
 ## Store run metrics, not only logs
 
 A gradual regression cannot be seen without history. Logs are scattered across
-runs, rotated away, and cannot be charted. One row per run attempt, in a table
-the team can query, can:
+runs, rotated away, and cannot be charted. A table the team can query, with one
+row per run attempt for each dataset, slice and partition it wrote, can:
 
 ```sql
 create table pipeline_run_metrics (
@@ -164,7 +164,7 @@ create table pipeline_run_metrics (
     slice           varchar   not null,  -- 'all' for the total, or one source, region or tenant
     partition_date  date      not null,  -- the window written (the run date for an unpartitioned table)
     run_id          varchar   not null,
-    attempt         integer   not null,  -- 1 for the first try; retry rate comes from this
+    attempt         integer   not null,  -- 1 for the first try
     status          varchar   not null,  -- running, success or failed
     started_at      timestamp not null,
     finished_at     timestamp,
@@ -172,13 +172,13 @@ create table pipeline_run_metrics (
     rows_in         bigint,
     rows_out        bigint,
     rows_rejected   bigint,              -- rejected or quarantined, for the rejection rate
-    cost            numeric,             -- credits, bytes scanned or cluster hours, one unit per pipeline
+    cost            numeric,             -- credits, bytes scanned or cluster hours; once per attempt (see below)
     data_max_ts     timestamp,           -- newest business timestamp written: freshness of the data
     primary key (pipeline, dataset, slice, partition_date, run_id, attempt)
 );
 ```
 
-Three things make the table trustworthy:
+Four things make the table trustworthy:
 
 - **Write a row when the attempt starts, not only when it ends.** If only
   successful runs write a row, the history shows a healthy pipeline with gaps,
@@ -195,6 +195,13 @@ Three things make the table trustworthy:
   run that writes `fct_orders` and `dim_customers`, or a backfill that writes
   several partitions, keeps one row for each instead of overwriting its own
   rows. See [idempotent-write-design](../IDEMPOTENT-WRITE-DESIGN/SKILL.md).
+- **Count attempts, not rows.** One attempt can have many rows, and a failed
+  attempt usually leaves only its total row while a successful one adds a row
+  per slice. Counted over rows, one failure and one success over ten slices is a
+  failure rate of 1 in 12 instead of 1 in 2. Failure and retry rates count
+  distinct `(pipeline, run_id, attempt)` among the `slice = 'all'` rows, and
+  `cost` is written once per attempt, on the total row of the first dataset it
+  wrote and null elsewhere, so a sum counts it once.
 - **Record `rows_in` and `rows_out` at the same grain as
   [row accounting](../PIPELINE-OUTPUT-REVIEW/SKILL.md#row-accounting-is-the-first-check).**
   A yield (`rows_out / rows_in`) that drifts is often the first sign of a filter
@@ -267,9 +274,17 @@ left join latest t on t.partition_date = c.d;
 
 PostgreSQL, Snowflake and DuckDB accept the query as written.
 BigQuery has no `within group` aggregate and needs `APPROX_QUANTILES` or the
-analytic form of `PERCENTILE_CONT`. For slices, the same query with `slice` in
-the partitioning and the grouping gives one row per slice, and a slice present in
-the history but absent from the checked partition is the breach described above.
+analytic form of `PERCENTILE_CONT`.
+
+For slices, four changes give one row per slice: drop the `slice = 'all'` filter
+and select `slice` in `latest`, partition its `row_number()` by `slice` as well,
+group `baseline` by `slice` and select it, and join the checked partition on both
+columns, `on t.partition_date = c.d and t.slice = b.slice`. The last change is
+the one that matters. Joined on the date alone, every slice's baseline meets
+every slice's row, a stopped slice is compared with another slice's volume, and
+no `missing` row appears. Joined on both, a slice present in the history but
+absent from the checked partition comes back as `missing`, the breach described
+above.
 
 Run it at the ready-by time, and that run is the ready-by check. A `missing`
 verdict then means the partition did not arrive in time, and it is a breach in
