@@ -58,7 +58,12 @@ dependent views' names as well.
 ```sql
 -- 3. archive, outside the storage being freed
 copy into @analytics.archive.cold_stage/orders_copy/
-  from analytics.mart.orders_copy__deprecated_20260316
+  from (
+    select order_id,
+           amount,
+           to_varchar(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.FF9TZH:TZM') as updated_at  -- timestamp_tz
+    from analytics.mart.orders_copy__deprecated_20260316
+  )
   file_format = (type = parquet)
   header = true;
 
@@ -68,6 +73,12 @@ show tables like 'orders_copy__deprecated_20260316' in schema analytics.mart;  -
 -- undo, within retention_time:
 -- undrop table analytics.mart.orders_copy__deprecated_20260316;
 ```
+
+The `select` is there because an unload to Parquet stops with an error on a
+`TIMESTAMP_TZ` or `TIMESTAMP_LTZ` column. Written as text with its offset, the value
+loses nothing. A cast to `TIMESTAMP_NTZ` also gets past the error and drops the
+offset without a word. List the converted columns and their original types in the
+archive's record.
 
 A zero-copy clone is not an archive here. It keeps the original's bytes alive, so
 the drop frees nothing. After Time Travel, a permanent table spends seven days in
@@ -111,13 +122,23 @@ the message names the missing table. Search it for the old name.
 export data options (
   uri = 'gs://example-archive/orders_copy/*.parquet',
   format = 'PARQUET')
-as select * from mart.orders_copy__deprecated_20260316;
+as select * replace (to_json_string(payload) as payload)  -- a JSON column; plain `select *` if there is none
+from mart.orders_copy__deprecated_20260316;
 
 -- 4. drop
 -- drop table mart.orders_copy__deprecated_20260316;
--- undo, within the time travel window; the number is the drop time in epoch milliseconds:
--- bq cp mart.orders_copy__deprecated_20260316@1773650000000 mart.orders_copy
+-- undo, within the time travel window:
+-- bq cp mart.orders_copy__deprecated_20260316@<EPOCH_MS> mart.orders_copy
 ```
+
+`<EPOCH_MS>` is a moment at which the table existed under that name, in
+milliseconds: after the rename and shortly before the drop. The time of the drop
+itself is too late. Note the time just before running the drop, and keep it with
+the undo.
+
+BigQuery cannot export a JSON column to Parquet, including one nested in a struct
+or an array, so convert each one with `TO_JSON_STRING` and note it in the archive's
+record.
 
 Read the window from `max_time_travel_hours` in `SCHEMATA_OPTIONS`; no row means the
 default of 168. After it come seven days of fail-safe, and then nothing can restore
@@ -147,6 +168,26 @@ name, and the reads that justified the decision remain under the old one.
 A rename does not stop a reader that uses the storage path. For an external table
 whose path is known to others, those readers are stopped only by the permissions
 on the storage.
+
+While waiting, look for failed reads in the query history. Lineage has no record
+of a query that failed:
+
+```sql
+select start_time, executed_by, statement_type, error_message, statement_id
+from system.query.history
+where start_time >= '2026-03-16'
+  and execution_status = 'FAILED'
+  and (error_message ilike '%orders_copy%' or statement_text ilike '%orders_copy%')
+order by start_time desc;
+```
+
+This needs `USE SCHEMA` and `SELECT` on `system.query`. For anyone who is not an
+account admin or in the `databricks_pii_access` group, `statement_text` reads
+`<REDACTED>`, so the search rests on the error message; search for the dependent
+views' names too. The table covers SQL warehouses, serverless compute and Lakeflow
+pipelines, for the workspaces in one region. A job on a classic cluster that fails
+is not in it. For those, check the run logs of the jobs that lineage listed as
+readers before the rename. An empty result here is not a quiet window by itself.
 
 ```sql
 -- 3. archive, to a location with its own lifecycle
@@ -208,13 +249,26 @@ it. Failed reads are in the server log as `relation ... does not exist`.
 
 ```sh
 # 3. archive, then prove that it restores
-pg_dump --format=custom --table='mart.orders_copy__deprecated_20260316' \
+pg_dump --format=custom --table-and-children='mart.orders_copy__deprecated_20260316' \
   --file=orders_copy.dump "$SOURCE_DATABASE_URL"
-pg_restore --no-owner --dbname="$SCRATCH_DATABASE_URL" orders_copy.dump
+pg_restore --no-owner --exit-on-error --dbname="$SCRATCH_DATABASE_URL" orders_copy.dump
 ```
 
-The scratch database needs the `mart` schema to exist, since a dump of one table
-does not create it.
+```sql
+-- run on both databases; the two results have to be equal
+select count(*) as row_count, sum(amount) as total
+from mart.orders_copy__deprecated_20260316;
+```
+
+The scratch database needs the schema of the table, and of each partition, to
+exist, since a dump of single tables does not create it.
+
+`--table-and-children` matters for a partitioned table. With `--table` the dump
+holds the definition of the parent and not one row, and dropping the parent then
+removes every partition. The option came with `pg_dump` 16, which can also dump an
+older server. With an older `pg_dump`, give `--table` once for the parent and once
+for each partition. Partitions also keep their own names through the rename, so a
+reader that names one directly does not fail; rename those as well.
 
 ```sql
 -- 4. drop
