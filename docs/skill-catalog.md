@@ -46,7 +46,7 @@ one project gets.
 | **Build and verify a new dbt model** (`DBT-MODEL-BUILD-VERIFY`) | dbt | data-modeling | Runs the build-and-verify loop for a new dbt model instead of stopping at compile. |
 | **Write dbt model and column descriptions** (`DBT-MODEL-DESCRIPTIONS`) | dbt | documentation | Writes model and column descriptions that state what the SQL cannot. |
 | **Refactor a dbt model and prove output is unchanged** (`DBT-MODEL-REFACTORING`) | dbt | refactoring | Restructures a dbt model while proving its output did not change. |
-| **Pick dbt schema tests for each column role** (`DBT-MODEL-TESTING`) | dbt | testing, data-quality | Picks dbt schema tests that catch real defects for each column role. |
+| **Pick dbt data tests for each column role** (`DBT-MODEL-TESTING`) | dbt | testing, data-quality | Picks dbt data tests that catch real defects for each column role. |
 | **Set up dbt CI that builds only what a pull request changed** (`DBT-SLIM-CI-SETUP`) | dbt | testing, development-process | Sets up Slim CI for a dbt project: cheap checks first, then state:modified+ deferred to production in a schema per pull request. |
 | **Maintain Delta tables without losing the versions readers still need** (`DELTA-TABLE-MAINTENANCE`) | spark, databricks | performance, database-administration | Keeps Delta Lake tables fast to read with compaction and the right layout, and sets VACUUM retention from who still reads old versions. |
 | **Split a monolithic ETL function into testable units** (`ETL-DECOMPOSITION`) | python | refactoring, orchestration | Splits a monolithic extract-transform-load function into testable units with I/O at the edges. |
