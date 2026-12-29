@@ -445,7 +445,7 @@
       "scope": "project",
       "requires": {
         "tools": ["dbt Core CLI with the project's warehouse adapter"],
-        "access": ["Warehouse credentials in profiles.yml for a target the agent may build into", "Read-only access to the legacy database, its job scheduler and its query history or audit views"]
+        "access": ["Warehouse credentials in profiles.yml for a target the agent may build into", "Read access to the legacy database and its job scheduler, plus the monitoring grants that expose its query history or audit views (for example VIEW SERVER STATE on SQL Server, pg_read_all_stats on PostgreSQL)"]
       },
       "presentation": {
         "name": "Migrate legacy SQL and ETL jobs into dbt, from triage to decommission",

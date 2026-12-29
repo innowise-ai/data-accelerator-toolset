@@ -46,8 +46,22 @@ history. It builds dbt models into a development target. It does not disable
 legacy jobs, revoke grants, rename or drop legacy objects, or repoint a
 consumer. Those steps change what other people see. The agent prepares the
 statements and the plan for each one, and the owner of the legacy system runs
-them. A read-only role on the legacy database is enough for everything the agent
-does.
+them.
+
+A read-only role on the legacy data is not enough for the inventory. Query
+history and scheduler metadata sit behind monitoring grants, and an engine that
+hides them does not raise an error. It returns less, and a table whose readers
+are hidden looks unread. Ask for these grants before the inventory starts:
+
+| Legacy engine | Grants beyond reading the data |
+|---|---|
+| SQL Server | `VIEW SERVER STATE` for the usage DMVs, `VIEW DATABASE STATE` for Query Store, `SQLAgentReaderRole` in `msdb` for the Agent jobs, and read access to the audit files if SQL Server Audit is used |
+| Oracle | `SELECT_CATALOG_ROLE` or `SELECT` on the `DBA_HIST_*` views, and `AUDIT_VIEWER` for `UNIFIED_AUDIT_TRAIL` |
+| Teradata | `SELECT` on the DBQL views (`DBC.QryLogV`, `DBC.QryLogObjectsV`) |
+| PostgreSQL | `pg_read_all_stats`, without which `pg_stat_statements` hides the text of other users' statements |
+
+A scheduler outside the database, such as cron, Control-M or an Informatica
+repository, needs read access of its own.
 
 ## Inventory and triage before porting anything
 
@@ -71,14 +85,21 @@ job, record:
   correction script someone runs at month-end. These are inputs the new model
   has to read too, and no lineage tool shows them.
 
-The legacy engine's own records show who read what:
+The legacy engine's own records show which tables were read, and some show by
+whom:
 
 | Legacy engine | Where reads are recorded | Limits |
 |---|---|---|
-| SQL Server | Query Store; `sys.dm_db_index_usage_stats` for each table's last read | The DMV is cleared when the instance restarts. Query Store is per database and off by default before SQL Server 2022 |
-| Oracle | Unified auditing on the objects; `DBA_HIST_SQLTEXT` (AWR) | AWR needs the Diagnostics Pack licence and keeps eight days by default |
+| SQL Server | Query Store; `sys.dm_db_index_usage_stats` for each table's last read; SQL Server Audit or an Extended Events session for who read it | Neither Query Store nor the DMV records a login. The DMV is cleared when the instance restarts. Query Store is per database and off by default before SQL Server 2022, and its default capture mode since SQL Server 2019 skips infrequent and cheap queries, which is what a quarter-end report is. An audit or an Extended Events session records only from the day it is created |
+| Oracle | Unified auditing on the objects; `DBA_HIST_SQLTEXT` (AWR) | Unified auditing records `SELECT` on a table only after an audit policy for it is created and enabled. AWR keeps only the top SQL by its capture criteria, so a light report may never appear. It needs the Diagnostics Pack licence and keeps eight days by default |
 | Teradata | DBQL with object logging (`DBC.DBQLObjTbl`) | Records only what was logged `WITH OBJECTS` during the window |
-| PostgreSQL | `pg_stat_user_tables` (`last_seq_scan` and `last_idx_scan` from 16); `pg_stat_statements` | Counts and statement text, not who read or when; both can be reset |
+| PostgreSQL | `pg_stat_user_tables` (`last_seq_scan` and `last_idx_scan` from 16); `pg_stat_statements` | The role that ran each statement (`userid`) and the time of the last scan, but no per-read history. Both can be reset |
+
+None of these is complete by default. An empty result means that nothing was
+recorded, not that nothing reads the table. Where the default records are thin,
+switch on the source that records identity (an audit policy, an Extended Events
+session, DBQL object logging) at the start of the inventory, so that it covers
+as much of the business calendar as possible.
 
 **The window has to cover the business calendar.** A job read only at quarter-end
 or at year-end close looks dead in any 30-day window. Those are often the jobs
@@ -101,11 +122,11 @@ the group:
   survives is the business owner's decision, recorded with the reason. It is not
   a choice to make silently during the port.
 - **Retire**: no consumer was found. Do not drop it yet. Switch the job off and
-  make its outputs fail when read, by revoking the read grant or renaming the
-  table, for an agreed period. A stale table answers every query without error,
-  so a reader you missed finds out from wrong numbers weeks later. A revoked
-  grant fails the next morning and names the reader, and it can be restored in
-  a minute.
+  make its outputs fail when read for an agreed period, as described in
+  [Make outputs fail when read](#make-outputs-fail-when-read). A stale table
+  answers every query without error, so a reader you missed finds out from
+  wrong numbers weeks later. A table that fails when read fails the next morning
+  and names the reader.
 - **Leave in place for now**: procedural work that is not a `select` (see
   below), writes into a system dbt does not own, or a dependency on something
   that moves later.
@@ -136,13 +157,16 @@ drawn by source tables leaves consumers reading half old and half new.
 
 **Order the domains:**
 
-- **Shared dimensions first**, such as customer, product and calendar. Every
-  later domain joins them. A fact table ported against the legacy customer table
-  has to be reconciled again once customer moves.
-- **First domain: small but real**, with a consumer who will notice a wrong
-  number and say so. It proves the whole cycle before the stakes rise. A domain
-  nobody reads proves nothing about moving consumers. The most critical domain is
-  a bad place to learn the cycle.
+- **Shared dimensions as a foundation**, such as customer, product and calendar.
+  Port and reconcile them before any domain, because every domain joins them: a
+  fact table ported against the legacy customer table has to be reconciled again
+  once customer moves. Their legacy jobs cannot be switched off until their last
+  legacy reader has moved, so the foundation is the one exception to the whole
+  cycle. Its parallel run continues and its decommission waits until the end.
+- **First full cycle: a small but real domain**, with a consumer who will notice
+  a wrong number and say so. It proves the whole cycle, through decommission,
+  before the stakes rise. A domain nobody reads proves nothing about moving
+  consumers. The most critical domain is a bad place to learn the cycle.
 - **The legacy dependency graph decides the rest.** When a legacy job in a later
   domain reads an output of an earlier one, the earlier domain's legacy job
   cannot be switched off until the later one has moved, or until that reader is
@@ -286,13 +310,23 @@ from <legacy_result_or_new_model>;
 Then find rows that differ, rather than trusting the totals:
 
 ```sql
-select * from legacy_result
+-- rows the port lacks, or holds a different number of times
+select order_id, customer_id, status, revenue, count(*) as copies
+from legacy_result
+group by order_id, customer_id, status, revenue
 except
-select * from new_model;
+select order_id, customer_id, status, revenue, count(*) as copies
+from new_model
+group by order_id, customer_id, status, revenue;
 ```
 
 Run it in both directions — `except` is not symmetric, and rows the new model
-invents will not appear in one direction alone.
+invents will not appear in one direction alone. List every column the consumers
+read. The copy count is there because `except` removes duplicates: a row that
+legacy holds once and the port holds twice disappears from a plain `except` in
+both directions. `except all`, where the engine has it (PostgreSQL, DuckDB,
+Spark), does the same job. BigQuery requires the keyword spelled out as
+`except distinct`.
 
 Expect small differences and investigate every one. Some come from the
 decomposition: a `where` clause dropped, an inner join that became a left join, a
@@ -305,7 +339,7 @@ without being asked, which the new engine does differently:
 | SQL Server's default collation ignores case, and `=` ignores trailing spaces | Joins that matched `'ABC '` to `'abc'` stop matching, and `group by` splits case variants |
 | Integer division truncates (SQL Server, PostgreSQL, Teradata) | Snowflake, BigQuery, Spark and DuckDB return `2.5` for `5/2`, so ratios and averages over integer columns change |
 | Each engine sets the scale of `a * b` and `a / b` its own way | A total rounded per row in one and once at the end in the other differs by cents |
-| `GETDATE()` and `SYSDATE` return the server's local time | Snowflake sessions default to `America/Los_Angeles` and BigQuery uses UTC, so day boundaries move, and a daylight-saving change moves an hour of rows between days |
+| `GETDATE()` and `SYSDATE` return the server's local time, except in Azure SQL Database and Azure Synapse Analytics, which follow UTC | Snowflake sessions default to `America/Los_Angeles` and BigQuery uses UTC, so day boundaries move, and a daylight-saving change moves an hour of rows between days |
 | Duplicates removed as a side effect: `IGNORE_DUP_KEY` on a unique index, an `update` or `merge` where the last row wins | The port keeps every duplicate, or keeps a different one. State the tie-break that picks the survivor |
 
 Each is a real defect in the port until it is explained. A difference you cannot
@@ -346,40 +380,49 @@ shows up. Where the legacy output lives in another system, land a copy of it in
 the warehouse each run, so that both sides can be read in one query:
 
 ```sql
--- date arithmetic as in PostgreSQL, Snowflake and DuckDB; BigQuery needs date_sub()
-with legacy as (
+-- closed days only: today's partition is still being written on one side
+with legacy_daily as (
     select order_date, count(*) as row_count, sum(revenue) as revenue
     from legacy_copy.fct_orders
     where order_date >= current_date - 35
+      and order_date <  current_date
     group by order_date
 ),
-new as (
+new_daily as (
     select order_date, count(*) as row_count, sum(revenue) as revenue
     from analytics.fct_orders
     where order_date >= current_date - 35
+      and order_date <  current_date
     group by order_date
 )
 select coalesce(l.order_date, n.order_date) as order_date,
        l.row_count as legacy_rows,    n.row_count as new_rows,
        l.revenue   as legacy_revenue, n.revenue   as new_revenue
-from legacy l
-full outer join new n on n.order_date = l.order_date
+from legacy_daily l
+full outer join new_daily n on n.order_date = l.order_date
 where l.row_count is distinct from n.row_count
    or l.revenue   is distinct from n.revenue
 order by 1;
 ```
 
 `is distinct from` treats two nulls as equal and a null against a value as a
-difference, so a date missing on one side is reported rather than dropped. A day
-that differs is then compared row by row with `except`, as above.
+difference, so a date missing on one side is reported rather than dropped.
 
 Compare closed days that both runs fully covered. A legacy job that runs at 02:00
 and a dbt job that runs at 04:00 read different states of the sources, and a
 difference in today's partition is timing, not logic.
 
+The daily totals show quickly which days moved, but they do not prove the other
+days. Two errors in revenue that offset each other, or a `status` the port failed
+to update, leave both totals unchanged. So on every run, also compare the rows
+of the whole trailing window in both directions, with the copy count from the
+reconciliation above. Count a run as clean only when both directions come back
+empty, or every row that remains is on the list of explained differences.
+
 **Agree the exit criteria before the window starts.** State a number of
-consecutive runs with no unexplained difference, and the periodic events that
-must fall inside the window: a month-end close if any model has month-end logic,
+consecutive clean runs, by both the totals and the row comparison, and the
+periodic events that must fall inside the window: a month-end close if any model
+has month-end logic,
 a daylight-saving change if timestamps cross a day boundary. A fix to a model
 restarts that model's count. A parallel run doubles the compute and the support
 work, so one with no agreed end is the "old and new forever" failure starting
@@ -398,15 +441,32 @@ How a consumer moves depends on whether it can still find the old name:
   one when the warehouse itself is changing, because the legacy name no longer
   exists where the consumer looks.
 - **Serve the old name from the new data.** When legacy and new share a
-  database, a view under the legacy name, or a compatibility model with the old
-  column names, keeps consumers that cannot change yet working. Build these as dbt
-  models in their own folder with a tag, so that `dbt ls --select tag:legacy_compat`
-  lists what is left. Each one needs an owner and an end date, because a shim
-  that nobody owns becomes permanent.
+  database, a compatibility model with the legacy name and column names keeps
+  consumers that cannot change yet working. Build these as dbt models in their
+  own folder with a tag, so that `dbt ls --select tag:legacy_compat` lists what
+  is left. Each one needs an owner and an end date, because a shim that nobody
+  owns becomes permanent.
+
+  The model cannot share a schema with the legacy table of the same name. dbt
+  replaces an existing relation of that name when it builds the model: the view
+  materialization renames the table to a backup and drops it. The legacy output
+  is then gone, including history its sources no longer hold, and every consumer
+  of that name moves at once. Use one of two layouts:
+
+  - **The owner moves the legacy table first.** The owner renames it, for
+    example to `orders_legacy`, and repoints the legacy job at the new name.
+    The model then takes the old name.
+  - **A schema that consumers resolve first.** The model lives in a schema that
+    comes before the legacy schema in the consumers' search path or default
+    schema. Each consumer moves when its own resolution order changes, and the
+    legacy table stays where it was.
 
 Until the legacy job is decommissioned, rolling a consumer back is repointing it.
-That is the reason the legacy job keeps running through the consumer move, and
-the reason decommissioning is the point of no return.
+With a compatibility model under the old name, the owner rolls back by giving
+the name back to the legacy table, or by restoring the consumer's resolution
+order. The legacy table is still current because the job still refreshes it
+under its new name or in its own schema. That is the reason the legacy job keeps running through the consumer
+move, and the reason decommissioning is the point of no return.
 
 ## Decommission the legacy path
 
@@ -422,25 +482,51 @@ When every consumer of a domain has moved:
    history as the inventory, over a window that started after the last consumer
    moved. A reader found here is a consumer the inventory missed, and it has to be
    moved before going further.
-2. **Stop the job and make its outputs fail when read**, by revoking the read
-   grant or renaming the table, for an agreed period. As with retiring a job, a
-   missed reader then fails loudly instead of reading stale data.
+2. **Stop the job and make its outputs fail when read**, for an agreed period,
+   as described below. As with retiring a job, a missed reader then fails loudly
+   instead of reading stale data. First check that the job writes nothing that a
+   domain not yet moved still reads. A job that also feeds another domain keeps
+   running until that domain moves. Where a compatibility model holds the old
+   name, the legacy table to make unreadable is the one under its new name or in
+   its own schema, not the name consumers use.
 3. **Archive what will be asked for later**: a final copy of the outputs if the
    owner needs to keep them, the legacy code, the inventory and the list of
    explained differences. The legacy code is the only record of the rules behind
    last year's numbers, and the differences list is the only record of why this
    year's numbers differ from them.
-4. **Remove the rest**: the scheduler entries, the legacy objects, the service
-   accounts the jobs ran as, the domain's tables in the `legacy` source, the
-   parallel-run comparison, and the compatibility models whose consumers have
-   moved.
+4. **Remove the rest**, once the check in step 1 and the period in step 2
+   together cover the slowest reader's cycle found in the inventory (a
+   quarter-end or year-end extract), or the owner of the outputs signs off on a
+   shorter period. Two quiet weeks in April say nothing about a June quarter-end
+   extract. Remove the scheduler entries, the legacy objects, the domain's tables
+   in the `legacy` source, the parallel-run comparison, and the compatibility
+   models whose consumers have moved. Remove a service account only when no
+   remaining job runs as it: legacy jobs often share one, and removing it stops
+   the jobs of domains that have not moved.
 
 The domain is finished when `dbt ls --select "source:legacy+"` lists none of its
 models and nothing on the legacy side runs for it.
 
+### Make outputs fail when read
+
+Renaming the table is the surest way: every reader fails, whatever path its
+access takes, and so does every view built over it. A revoked read grant is
+weaker. In SQL Server, a view or procedure with the same owner as the table keeps
+reading it, because ownership chaining skips the permission check on the table.
+A grant through another role, or to `public`, survives a revoke from one role.
+Before relying on a revoke, list the views and procedures that reference the
+table (`sys.sql_expression_dependencies` in SQL Server, `DBA_DEPENDENCIES` in
+Oracle) and every role and user that can still read it.
+
+Undoing it takes more than restoring the name or the grant. The job was switched
+off with it, so its data stopped on that day. Restoring means re-running the job,
+and loading the days it missed if it loads incrementally, before the reader is
+told the table is back.
+
 ## Anti-patterns
 
 - Porting a job before checking that anything reads its output
+- Taking an empty query history as proof that nothing reads a table
 - Counting a read by another job as a use, without following the chain to a person
 - Choosing between two duplicate jobs during the port instead of asking the owner
 - Cutting every domain over on one date
@@ -453,5 +539,7 @@ models and nothing on the legacy side runs for it.
 - Dismissing an unexplained difference as rounding
 - Dropping a hardcoded filter without establishing what rule it encoded
 - A parallel run with no agreed end
+- A compatibility model under the legacy name in the schema where the legacy
+  table still lives
 - Switching a legacy job off and leaving its tables readable and going stale
 - Leaving the legacy job running after its consumers have moved

@@ -9,9 +9,30 @@ defaults as logic: they decide which rows are dropped, which match is taken and
 which duplicate survives. None of that is visible in the SQL, and all of it is
 in the legacy output the port is reconciled against.
 
-When the XML leaves a behaviour unclear, run the legacy job on pinned input and
-look at what it produced. That settles it faster than reading the designer's
-defaults.
+**The file alone does not show the values production uses.** Values set at run
+time override what the designer stored:
+
+- SSIS: parameter values and environment references in the SSIS catalog
+  (`SSISDB`), and the SQL Server Agent job step, which can set parameters,
+  connection strings and property values. A server value overrides the design
+  default.
+- PowerCenter: the parameter file, whose values override mapping variables saved
+  in the repository, and the session and workflow, which hold settings that are
+  not part of the mapping (the source and target connections, "treat source rows
+  as", pre- and post-session commands). Export the session and workflow with the
+  mapping.
+
+A date filter read from the design-time default may be one that production
+never used. A package saved with an `EncryptAllWithPassword` or
+`EncryptAllWithUserKey` protection level cannot be read at all without the
+password or the user who saved it. Ask its owner for an unencrypted copy.
+
+When the XML leaves a behaviour unclear, look at what the job produced. The
+agent does not start the job: a package often truncates its target before the
+load (see below), so a run in production on a one-day pinned input leaves
+current consumers with one day of data. The job's owner can run it against a
+copy of its sources and targets, and the output of that run settles the question
+faster than reading the designer's defaults.
 
 ## SSIS
 
@@ -29,11 +50,18 @@ spaces even when the database collation is neither. A port that joins in the
 warehouse can therefore match rows the package never matched. With several
 matching reference rows, the Lookup returns the first one the reference query
 returned, which is arbitrary unless that query orders its rows. What happens to
-a row with no match is a setting: fail the component (the default), redirect the
-row to the no-match output, or ignore the failure and pass nulls. Redirect is
-often wired to a separate table or to nothing, which makes the Lookup an inner
-join; ignore makes it a left join. Port each Lookup as the join its settings
-describe.
+a row with no match is a setting with four values: fail the component (the
+default), ignore the failure and pass nulls, redirect the row to the error
+output, or redirect it to the no-match output. With the error-output setting,
+the no-match rows are handled as errors, so check the disposition on the Error
+Output page and where that output is wired. Either redirect is often wired to a
+separate table or to nothing, which makes the Lookup an inner join; ignore makes
+it a left join.
+
+Port each Lookup as the join its settings describe, and reduce the reference
+side to one row per lookup key first, with a stated tie-break. A SQL join returns
+every matching row where the Lookup returned one, so two reference rows for
+customer 42 would double that customer's orders and revenue.
 
 **Conditional Split** sends each row to the first output whose condition is
 true, in the order the conditions are listed, and the rest to the default output.
@@ -65,10 +93,15 @@ a window function, with the order that the mapping took from its input stated
 explicitly, as for a cursor.
 
 **Lookup.** The lookup policy on multiple match is a setting: use the first value,
-use the last value, use any value, or report an error. First and last depend on
-how the lookup query orders its rows. A row with no match gets null in the return
-ports, which makes a connected Lookup a left join. A lookup SQL override or a
-lookup source filter can carry a business rule of its own.
+use the last value, use any value, use all values, or report an error. First,
+last and any return one row, so port them like an SSIS Lookup: reduce the
+reference side to one row per key with a stated tie-break, then join. First and
+last depend on how the lookup query orders its rows, which is the tie-break to
+state. Use all values returns every matching row and ports as an ordinary
+one-to-many left join. A connected Lookup gives a row with no match the default
+value of each return port, which is null unless the port sets one. Port a set
+default as a `coalesce`, not as a null. A lookup SQL override or a lookup source
+filter can carry a business rule of its own.
 
 **Aggregator.** A port that is neither grouped by nor aggregated returns the value
 from the last row of each group. That value depends on the order the rows arrived
@@ -82,12 +115,19 @@ unconnected default group drops them.
 
 **Update Strategy** flags each row as insert, update, delete or reject
 (`DD_INSERT`, `DD_UPDATE`, `DD_DELETE`, `DD_REJECT`), together with the session's
-"treat source rows as" setting. Row-level flags are a merge, which becomes an
-incremental model or a snapshot. Rejected rows go to a reject file, not to the
+"treat source rows as" setting. Inserts and updates become an incremental model
+or a snapshot. `DD_DELETE` needs its own handling, because dbt's default merge
+only updates matched rows and inserts new ones. An order the mapping deleted on
+cancellation would stay in the mart and inflate revenue. Carry the deletion as a
+soft-delete flag that downstream models filter on, as an explicit delete step,
+or rebuild the model in full. Rejected rows go to a reject file, not to the
 target, so the legacy output never had them.
 
 **Mapping variables** such as `$$LastRunDate`, set with `SETMAXVARIABLE`, are an
-incremental watermark stored in the repository and saved only when the session
-succeeds. The port's incremental logic replaces it. At cutover, read the stored
-value, so that the first incremental run of the dbt model starts where the
-mapping stopped rather than at a guessed date.
+incremental watermark saved in the repository only when the session succeeds.
+The value a session uses can come from the parameter file instead, which takes
+precedence over the repository, so read the parameter file first and the
+repository value second. The port's incremental logic replaces the watermark.
+Set the dbt model's starting point when its history is loaded, at the point the
+loaded history ends, before the parallel run and not at cutover: by cutover the model has been running
+incrementally for the whole parallel run.
