@@ -89,6 +89,14 @@ cannot see because each row on its own is valid. Count the same window on both
 sides: a source counted by business date against an output counted by load date
 differs by the late rows every day.
 
+The comparison is source = output + documented drops + quarantined rows, with
+each dropped or quarantined row counted under its reason. Without those terms, a
+run that filters test orders or quarantines 50 rows by design reports a mismatch,
+and the review fails a pipeline that did what it should. When the pipeline
+changes grain, such as order lines rolled up to orders, row counts on the two
+sides are not comparable: aggregate the source to the output grain first and
+compare the sums of the key measures there.
+
 A matching total is necessary, not sufficient, for the reason given under row
 accounting: errors in opposite directions cancel. Reconcile per slice, not only
 overall.
