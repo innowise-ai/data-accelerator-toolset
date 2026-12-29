@@ -744,3 +744,57 @@ Upstream licence text, reproduced in full as published:
        WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
        See the License for the specific language governing permissions and
        limitations under the License.
+
+
+-------------------------------------------------------------------------------
+DataWithBaraa/claude-code-data-engineering-skills
+-------------------------------------------------------------------------------
+
+Upstream:  https://github.com/DataWithBaraa/claude-code-data-engineering-skills (commit c44e0bdedb4527177d17add188a3b9dcead1844f)
+Licence:   MIT
+Copyright: Copyright (c) 2026 Data With Baraa
+
+UNUSED-TABLE-RETIREMENT: taken from upstream's big-review skill and its example
+page are the search for tables and columns that nobody read in the last 90 days,
+the check against month-end, quarter-end and year-end jobs, the classification
+of unused tables by purpose with an action for each, the unused columns per
+served table, and the rule that a table is deprecated first and dropped only
+after its owner agrees. From cost-review comes the storage spent on tables
+nobody reads. These are rewritten as prose that explains why each step matters.
+The code-health half of big-review and the rest of cost-review were not taken.
+New here are the read history of Snowflake, BigQuery, Databricks and PostgreSQL
+with what each one misses, following a job's read to a person, the tables that
+are unread on purpose, the storage a drop really frees, and the statements for
+each step with their undo. Changed from upstream's example: tables without a
+recorded read are deprecated before the drop like any other, "never read" became
+"no read recorded since" the start of the history, and keys are not listed as
+unused columns. The output is Markdown; the example page and its fonts were not
+copied.
+
+Artifacts derived from this source:
+
+  UNUSED-TABLE-RETIREMENT <- skills/big-review, skills/cost-review
+
+Upstream licence text, reproduced in full:
+
+    MIT License
+
+    Copyright (c) 2026 Data With Baraa
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.

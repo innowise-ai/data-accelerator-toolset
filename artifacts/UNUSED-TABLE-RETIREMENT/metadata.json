@@ -1,0 +1,28 @@
+{
+  "id": "UNUSED-TABLE-RETIREMENT",
+  "version": "0.1.0",
+  "source_path": "artifacts/UNUSED-TABLE-RETIREMENT",
+  "applies_to": {},
+  "strength": "on-demand",
+  "topics": ["database-administration", "performance"],
+  "scope": "project",
+  "requires": {
+    "access": [
+      "Snowflake: database roles SNOWFLAKE.GOVERNANCE_VIEWER, OBJECT_VIEWER and USAGE_VIEWER; Enterprise Edition for ACCESS_HISTORY",
+      "BigQuery: roles/bigquery.resourceViewer on the organization (or on each project that queries the data), roles/bigquery.metadataViewer and roles/bigquery.user on the project",
+      "Databricks: USE CATALOG on system, USE SCHEMA and SELECT on system.access, and BROWSE on the catalogs under review",
+      "PostgreSQL: a login on the primary and on each read replica, with pg_read_all_stats to see other users' statements"
+    ]
+  },
+  "presentation": {
+    "name": "Find tables nobody reads and retire them without breaking a reader",
+    "summary": "Finds warehouse tables, views and columns that nobody reads, from query history that covers the business calendar, and prepares their retirement: owner, deprecation, archive, then drop.",
+    "benefits": [
+      "Measures the history against month-, quarter- and year-end, so a yearly job is not mistaken for a dead one",
+      "Says per engine where reads are recorded and what is missing, for Snowflake, BigQuery, Databricks and PostgreSQL",
+      "Follows a job's read to a person or a report, and retires the chains that reach nobody",
+      "Ranks candidates by the storage a drop really frees, not by the size the catalog shows",
+      "Prepares statements with their undo for the owner to run, and drops nothing itself"
+    ]
+  }
+}
