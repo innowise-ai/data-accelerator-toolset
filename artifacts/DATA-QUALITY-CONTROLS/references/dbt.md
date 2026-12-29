@@ -187,9 +187,12 @@ source freshness, and
 [dbt-model-testing](../../DBT-MODEL-TESTING/SKILL.md) covers them: freshness
 scheduled apart from the build, a volume test against the same weekday's median,
 and `warn_if` and `error_if` for a warning band and a blocking band. Put the
-table-level tests that block, volume, freshness and the schema contract, on
-sources and staging models, where a failure in `dbt build` stops the source
-before any mart reads it.
+table-level tests that block in `dbt build`, the volume test and `not_empty`, on
+the sources, where a failure stops the source before any model reads it.
+Freshness and the schema contract cannot sit there. `dbt build` does not run
+source freshness, so run `dbt source freshness` as a separate step before the
+build and stop the build when it errors. Contracts are not supported on sources,
+so put the contract on the staging model.
 
 Record rules are the exception where a quarantine exists. A blocking `not_null`
 on `stg_order_lines` skips `int_order_lines__failures` and everything after it,
