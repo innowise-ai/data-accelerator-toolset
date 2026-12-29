@@ -744,3 +744,57 @@ Upstream licence text, reproduced in full as published:
        WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
        See the License for the specific language governing permissions and
        limitations under the License.
+
+
+-------------------------------------------------------------------------------
+DataWithBaraa/claude-code-data-engineering-skills
+-------------------------------------------------------------------------------
+
+Upstream:  https://github.com/DataWithBaraa/claude-code-data-engineering-skills (commit c44e0bdedb4527177d17add188a3b9dcead1844f)
+Licence:   MIT
+Copyright: Copyright (c) 2026 Data With Baraa
+
+SOURCE-DATA-PROFILING: upstream's `profile` skill is a list of eleven steps with
+an example report, an HTML page of findings about a fictional purchasing extract.
+The artifact takes the list of checks from the steps and the concrete defects
+from the page (mixed null tokens, formats that switch at a system change, IDs
+written several ways, repeated months, trailer rows, archived parents, deletes
+visible only by absence), and from `metadata` the rule that types come from a
+script reading every column as text. The text was rewritten to explain what each
+defect breaks downstream. Upstream marks every finding on its page as a contract
+decision; here each finding is marked either contract or pipeline, with a rule
+for telling them apart. The HTML report became Markdown, `argument-hint` was
+dropped, and the page and its fonts were not copied. Added here: the DuckDB and
+Spark queries, scanning without loading files into memory, masking of everything
+the script prints and the ways an engine leaks rows, the reader defaults that
+hide defects, uniqueness tested before and after normalising an ID, and the
+separation of observed facts from confirmed ones. The queries were run with
+DuckDB 2.0 and Spark 4.3 on a synthetic extract with planted defects.
+
+Artifacts derived from this source:
+
+  SOURCE-DATA-PROFILING <- skills/profile, skills/metadata
+
+Upstream licence text, reproduced in full:
+
+    MIT License
+
+    Copyright (c) 2026 Data With Baraa
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
