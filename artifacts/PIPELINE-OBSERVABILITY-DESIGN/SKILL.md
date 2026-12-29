@@ -55,12 +55,12 @@ pipeline code and versioned with it, because alert routing and runbooks read it:
 
 | Part | Example | Why it is needed |
 |---|---|---|
-| Freshness | Newest order no older than 3 hours, 06:00 to 22:00 | The most common failure is lateness, and it raises no error |
+| Freshness | Newest order no older than 3 hours, checked 09:00 to 22:00 | The most common failure is lateness, and it raises no error |
 | Ready by | Yesterday's partition complete by 07:00 UTC | The time the reader opens it, which is when lateness starts to cost |
 | Volume | Daily rows within the band seen on comparable days | Catches partial and doubled loads that freshness misses |
 | Quality | The dataset's blocking tests and controls pass | Catches wrong values in data that arrived on time |
 | Owner | A team or an on-call rotation | Someone has to act; a person goes on holiday, a rotation does not |
-| Severity | Page during reading hours, channel otherwise | What a breach costs decides who is woken |
+| Severity | Page from ready-by while the breach will still matter when the data is next read, channel otherwise | What a breach costs decides who is woken |
 
 **Set the SLA from what the reader needs, not from what the pipeline does
 today.** If the load lands at 05:30 and the report is opened at 09:00, the
@@ -85,9 +85,12 @@ data.
 Measure from the business timestamp where one exists, and say in the SLA which
 clock it uses. Two cautions come with it:
 
-- **Quiet periods are not staleness.** No orders at 03:00 means the newest order
-  is old at 04:00, and that is correct. Limit the SLA to the hours when data is
-  expected, or compare against the same hour on previous days.
+- **Quiet periods are not staleness.** If orders stop at 22:00 and resume at
+  06:00, the newest order is eight hours old at 06:00, and that is correct. A
+  check window that opens when data resumes still fires every morning on a
+  healthy feed, so open it at the resume time plus the allowed age: 09:00 for
+  the 3-hour limit in the example above. Comparing with the same hour on
+  previous days avoids that arithmetic where the quiet hours move.
 - **Late-arriving data moves the newest timestamp backwards in meaning.** If
   events can arrive two days late, the newest event says little about
   completeness. Check freshness on arrival, and completeness of a closed window
@@ -96,8 +99,17 @@ clock it uses. Two cautions come with it:
 **A freshness check must not depend on the pipeline it watches.** A check that
 runs as the last task of the DAG never runs when the DAG does not: a paused DAG,
 a scheduler that is down, a sensor waiting forever. Those are the failures that
-produce no failed task and no callback. Run freshness on its own schedule, from
-a separate job or tool, against the data itself.
+produce no failed task and no callback. A second DAG in the same Airflow does not
+help, because it stops with the same scheduler. Run freshness against the data
+itself, from something that does not share the pipeline's failure: a scheduled
+task in the warehouse, a monitoring tool with its own scheduler, or a cron job
+on another host.
+
+The checker can stop too, and then it is silent in exactly the way the pipeline
+was. Have every check run send a heartbeat to something outside it that alerts
+when the heartbeat has not arrived for two intervals (a dead man's switch, which
+most alerting tools and uptime services offer). Without it, a stopped monitor
+looks the same as everything being fine.
 
 ## The four signals
 
@@ -106,14 +118,22 @@ Each signal covers a blind spot of the others, which is why one is not enough:
 | Signal | Measures | Catches | Misses |
 |---|---|---|---|
 | Freshness | Age of the newest data against the SLA | Stopped feeds, stuck runs, a source that froze | Data that arrived on time but is incomplete or wrong |
-| Volume | Rows per load or partition against a trailing baseline | Partial loads, a duplicated delivery, a filter that caught too much | Wrong values in the right number of rows |
+| Volume | Rows per load or partition, in total and per slice, against a trailing baseline | Partial loads, a duplicated delivery, a filter that caught too much, one source that stopped | Wrong values in the right number of rows |
 | Quality | Results of declared tests and controls, as rates over time | Broken keys, nulls, out-of-range and unexpected values | Anything no rule was written for |
-| Run health | Status, duration, retry rate, runs that never started | Failing and flaky jobs, creeping slowness, missed schedules | Data that is wrong while every run succeeds |
+| Run health | Status, duration, retry rate, cost, runs that never started | Failing and flaky jobs, creeping slowness, missed schedules | Data that is wrong while every run succeeds |
 
 Volume is checked in both directions. Twice the usual rows is as wrong as half,
 usually a delivery loaded twice or a join that fanned out, and an alert only on
 drops misses it. Zero rows is its own case and always alerts, unless a calendar
 says the day is expected to be empty.
+
+A total hides a part that stopped. If ten regions load into one table and one of
+them stops, the total drops by about a tenth and can stay inside the band for
+good. Where the data comes from sources, regions or tenants that can fail on
+their own, check volume and the rejection rate per slice as well as in total. A
+slice that wrote rows on comparable days and none on the checked one is a breach
+even when the total looks normal. Which slices are worth watching is the same
+question as who reads the data, and the user answers it.
 
 Quality is monitored as a rate, not only as pass or fail. A quarantine rate
 rising from 1% to 6% over a month passes every run and is still a source going
@@ -124,7 +144,12 @@ Run health watches duration and retries, not only status. A job whose duration
 grows a few percent a week misses its ready-by time in two months, and the stored
 history shows it coming long before. Retries that succeed hide a flaky source
 until the day the last retry fails too. A missed schedule is a run-health event
-that only a check outside the scheduler can see.
+that only a check outside the scheduler can see. Cost per run (warehouse
+credits, bytes scanned or cluster hours), which layer 4 of
+[pipeline-check-selection](../PIPELINE-CHECK-SELECTION/SKILL.md) also tracks,
+fits the same history and the same kind of baseline. It goes to a channel rather
+than a pager: a cost spike does not make the data late or wrong, and it can wait
+for working hours.
 
 ## Store run metrics, not only logs
 
@@ -135,29 +160,41 @@ the team can query, can:
 ```sql
 create table pipeline_run_metrics (
     pipeline        varchar   not null,
-    dataset         varchar   not null,  -- the output this run wrote
+    dataset         varchar   not null,  -- the output this row describes; a run that writes two has two rows
+    slice           varchar   not null,  -- 'all' for the total, or one source, region or tenant
+    partition_date  date      not null,  -- the window written (the run date for an unpartitioned table)
     run_id          varchar   not null,
     attempt         integer   not null,  -- 1 for the first try; retry rate comes from this
-    status          varchar   not null,
-    partition_date  date,                -- the window the run wrote, to compare like with like
+    status          varchar   not null,  -- running, success or failed
     started_at      timestamp not null,
     finished_at     timestamp,
     duration_s      numeric,
     rows_in         bigint,
     rows_out        bigint,
+    rows_rejected   bigint,              -- rejected or quarantined, for the rejection rate
+    cost            numeric,             -- credits, bytes scanned or cluster hours, one unit per pipeline
     data_max_ts     timestamp,           -- newest business timestamp written: freshness of the data
-    primary key (pipeline, run_id, attempt)
+    primary key (pipeline, dataset, slice, partition_date, run_id, attempt)
 );
 ```
 
 Three things make the table trustworthy:
 
-- **Write it on failure as well as on success.** If only successful runs write a
-  row, the history shows a healthy pipeline with gaps, and the failure rate reads
-  as zero. Write from a failure callback or a `finally` block as well.
-- **Make the write idempotent.** Key it on run and attempt and upsert, so a
-  rerun of the metrics step does not double a run. See
-  [idempotent-write-design](../IDEMPOTENT-WRITE-DESIGN/SKILL.md).
+- **Write a row when the attempt starts, not only when it ends.** If only
+  successful runs write a row, the history shows a healthy pipeline with gaps,
+  and the failure rate reads as zero. A failure callback does not close the gap:
+  Airflow's `on_failure_callback` fires only after the last retry, so the
+  attempts before it need `on_retry_callback`. A `finally` block does not close
+  it either, because a process killed for memory receives SIGKILL and runs no
+  cleanup at all. Insert a `running` row for the total at the start of each
+  attempt, update it with the outcome at the end, and count a `running` row
+  older than the task's timeout as failed. Then every attempt leaves a row,
+  however it ended.
+- **Make the write idempotent.** Key it on dataset, slice, partition, run and
+  attempt, and upsert, so a rerun of the metrics step does not double a run. A
+  run that writes `fct_orders` and `dim_customers`, or a backfill that writes
+  several partitions, keeps one row for each instead of overwriting its own
+  rows. See [idempotent-write-design](../IDEMPOTENT-WRITE-DESIGN/SKILL.md).
 - **Record `rows_in` and `rows_out` at the same grain as
   [row accounting](../PIPELINE-OUTPUT-REVIEW/SKILL.md#row-accounting-is-the-first-check).**
   A yield (`rows_out / rows_in`) that drifts is often the first sign of a filter
@@ -183,10 +220,14 @@ pattern:
 ```sql
 -- One partition's volume against the same weekday over the previous eight weeks.
 with checked as (
-    select current_date - 1 as d          -- the partition being checked
+    -- the partition being checked, passed in by the check and computed in the
+    -- SLA's time zone; current_date follows the session time zone (Snowflake's
+    -- default is America/Los_Angeles) and can name the wrong day
+    select date '2026-12-28' as d
 ),
 latest as (
-    -- the latest successful run per partition, so a rerun counts once
+    -- the latest successful run per partition, so a rerun counts once;
+    -- this assumes each run rewrites the whole partition (see below)
     select partition_date, rows_out
     from (
         select partition_date, rows_out,
@@ -194,6 +235,7 @@ latest as (
                                   order by finished_at desc) as rn
         from pipeline_run_metrics
         where dataset = 'fct_orders'
+          and slice = 'all'
           and status = 'success'
     ) runs
     where rn = 1
@@ -204,13 +246,20 @@ baseline as (
     from latest l, checked c
     where l.partition_date >= c.d - 56
       and l.partition_date <  c.d
+      -- and l.partition_date >= date '2026-11-02'  -- reset: the release that changed the level
       and extract(dow from l.partition_date) = extract(dow from c.d)
 )
 select c.d as partition_date,
-       t.rows_out,                         -- null: the partition was never loaded
+       t.rows_out,
        b.median_rows,
        b.history_points,
-       t.rows_out / nullif(b.median_rows, 0) - 1 as relative_change
+       t.rows_out / nullif(b.median_rows, 0) - 1 as relative_change,
+       case
+           when t.rows_out is null   then 'missing'     -- never loaded
+           when t.rows_out = 0       then 'zero rows'
+           when b.history_points < 4 then 'no baseline yet'
+           else 'compare with band and floor'
+       end as verdict
 from checked c
 cross join baseline b
 left join latest t on t.partition_date = c.d;
@@ -218,31 +267,55 @@ left join latest t on t.partition_date = c.d;
 
 PostgreSQL, Snowflake and DuckDB accept the query as written.
 BigQuery has no `within group` aggregate and needs `APPROX_QUANTILES` or the
-analytic form of `PERCENTILE_CONT`. The choices inside it are the point:
+analytic form of `PERCENTILE_CONT`. For slices, the same query with `slice` in
+the partitioning and the grouping gives one row per slice, and a slice present in
+the history but absent from the checked partition is the breach described above.
+
+Run it at the ready-by time, and that run is the ready-by check. A `missing`
+verdict then means the partition did not arrive in time, and it is a breach in
+itself: `rows_out` and `relative_change` are both null, so no condition on the
+band can ever be true, and a check that looks only at the band stays silent for
+exactly the failure that matters most.
+
+The choices inside the query are the point:
 
 - **The median, not the mean.** One outage day with zero rows in the window pulls
   the mean down and widens the band for the next eight weeks. The median ignores
   it.
 - **The same weekday.** Most business data has a weekly pattern; comparing
   Monday with the average of the week alerts every Monday.
-- **A minimum history.** With fewer than four comparable points, report "no
-  baseline yet" and alert on freshness and run health only, rather than on a
-  median of two days.
+- **A minimum history, for the band only.** With fewer than four comparable
+  points, the relative band has nothing to compare with, so report "no baseline
+  yet" rather than judge against a median of two days. The missing-partition and
+  zero-row alerts need no history and stay on from the first day: a new or
+  freshly reset dataset that loads zero rows for weeks is exactly what they
+  catch.
 - **A relative band and an absolute floor together.** On a small table, 5 rows
   against 3 is a 67% change and means nothing. Alert only when the change is
   beyond both the band and a minimum number of rows.
+- **The latest run stands for the partition only if it rewrites all of it.**
+  With 24 hourly appends of 1,000 rows, the last run is 1,000 whether or not the
+  10:00 to 15:00 loads arrived, so nothing fires; a small catch-up run after
+  midnight raises a false drop instead. For incremental loads, record the
+  partition's row count in the target after each run, or sum `rows_out` over the
+  partition's successful runs where a rerun cannot write the same rows twice.
 
 Where the band sits is a decision for the team, made with the history in hand:
 replay the rule over the last few months and count what it would have raised. If
 the count is more than anyone would act on, widen it before enabling it, not
 after people have learned to ignore it.
 
-**A real change in level needs a deliberate reset.** A new source that doubles
-the volume breaches the band for eight weeks, until the baseline catches up.
-State the expected change before releasing (as
+**A real change in level needs a deliberate reset.** With the eight-point median
+above, a source that doubles the volume shows as +100% for the first four weeks,
++33% in the fifth and 0% from the sixth: the baseline absorbs a new level in four
+to five weeks. The same arithmetic works against you when the change is harmful.
+A source that lost half its rows becomes the new normal by the sixth week, and an
+alert that closes when the data is back within the band closes itself. A volume
+breach nobody has explained is therefore closed by a person who found the cause,
+not by the baseline moving. For an expected change, state it before releasing (as
 [pipeline-check-selection](../PIPELINE-CHECK-SELECTION/SKILL.md#record-the-baseline-before-changing-behavior)
-asks), and start the baseline again from the release date instead of silencing
-the alert.
+asks), and start the baseline again from the release date, on the commented line
+in the query, instead of silencing the alert.
 
 ## Alerts someone can act on
 
@@ -262,9 +335,12 @@ to decide in a minute whether to act:
 An alert that says only "check failed" sends the on-call engineer to rediscover
 all five, at the worst possible time.
 
-**Severity follows what the breach costs, not which signal fired.** A freshness
-breach on the revenue table during reading hours pages; the same breach on a
-staging table, or at a time nobody reads it, goes to a channel. Two levels are
+**Severity follows what the breach costs, not which signal fired.** A breach on
+the revenue table pages from its ready-by time on, as long as it will still
+matter when the report is next read. The gap between ready-by and reading hours
+is the time reserved for the fix, and a channel message nobody sees until 09:00
+spends it. The same breach on a staging table, or one that will no longer matter
+by the next reading, goes to a channel. Two levels are
 usually enough. A third "info" level that nobody reads is noise and can be
 deleted.
 
@@ -274,11 +350,14 @@ the cause. Three mechanisms prevent it:
 
 - **Group by lineage.** When a dataset's upstream is already alerting, attach
   the downstream breach to that alert as blast radius instead of opening a new
-  one.
+  one. The group takes the highest severity among its members, and a rise in
+  severity notifies again. Otherwise a revenue-table breach joins an open
+  channel-level alert on the staging table upstream of it, and nobody is paged.
 - **Deduplicate.** Give each alert a key of dataset and breach, so a check
   evaluated every 15 minutes updates one open alert rather than opening a new
   one each time, and resolve it automatically once the dataset is back within
-  its SLA.
+  its SLA. A volume breach is the exception, for the reason above: the baseline
+  moving towards a new level is not the data recovering.
 - **Alert after the last retry.** A task that will be retried has not failed
   yet. Alert on the final failure, and watch the retry rate as run health.
 
@@ -299,8 +378,12 @@ the incident.
 
 - **dbt.** Configure `freshness` with a `loaded_at_field` on sources, and run
   `dbt source freshness` on its own schedule, not only inside the build it is
-  meant to watch. [dbt-layer-boundaries](../DBT-LAYER-BOUNDARIES/SKILL.md) shows
-  the configuration. Declare exposures for the outputs people read, so the blast
+  meant to watch. It evaluates sources only, which are the inputs: if the dbt
+  job is paused while raw data keeps loading, every source is fresh while
+  `fct_orders` goes stale. The datasets people read need their own check, a
+  separately scheduled query on the newest business timestamp of the mart.
+  [dbt-layer-boundaries](../DBT-LAYER-BOUNDARIES/SKILL.md) shows the source
+  configuration. Declare exposures for the outputs people read, so the blast
   radius can be listed.
 - **Airflow.** `on_failure_callback` fires when a task finally fails, after its
   retries; `on_retry_callback` fires on each retry. Airflow 2's `sla` task
@@ -325,7 +408,8 @@ owner can agree to the SLA they will be paged for:
 
 ### Run metrics
 - Where they are stored, and what already exists (dbt artifacts, orchestrator metadata):
-- Written on failure as well as success: yes / no
+- A row written when each attempt starts, with stale `running` rows counted as failed: yes / no
+- Slices watched, and cost: 
 
 ### Alerts
 | Alert | Fires when | Carries blast radius from | Runbook | Grouped under |
@@ -345,8 +429,9 @@ Break it on purpose, in a non-production environment. Stop a source or point a
 check at a frozen copy, and confirm that exactly one alert fires, to the owner,
 with all five parts, and that it resolves when the data recovers.
 
-Pause the pipeline and confirm that the freshness alert still fires. If it does
-not, the check depends on the thing it watches.
+Pause the pipeline, then stop its scheduler, and confirm that the freshness alert
+fires both times. If it does not, the check depends on the thing it watches.
+Then stop the checker itself and confirm that the heartbeat alert fires.
 
 Fail one run and confirm that it appears in the run metrics with its status,
 attempt and duration. A failure missing from the history makes every rate
