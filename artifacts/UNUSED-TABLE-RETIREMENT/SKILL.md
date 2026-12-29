@@ -79,13 +79,16 @@ claim about time before the history began.
 ## List what was read, and what the history misses
 
 [references/usage-evidence.md](references/usage-evidence.md) has one query per
-engine that lists every table with its last recorded read, its owner and its
-size, together with what that engine does not record. Read the section for the
-engine before running the query. The gaps differ, and each one makes a table in
-use look dead:
+engine that lists every table with its last recorded read, together with what
+that engine does not record. The size and the owner come with it where the engine
+has them. BigQuery has no owner for a table, and the Databricks query returns no
+size; the section for each says where to get the missing one. Read the section
+before running the query. The gaps differ, and each one makes a table in use look
+dead:
 
 - readers that go around the engine: files read by path, bulk-read APIs,
-  data shared with another account, a read replica with its own statistics;
+  replication and change data capture, data shared with another account, a read
+  replica with its own statistics;
 - results served from a cache or an extract, where people use the data every day
   and the table is read once a week or not at all;
 - views in the middle of a chain, which some engines do not log.
@@ -118,9 +121,9 @@ the table looks busy. Sort the readers before believing them.
   daily and was last opened in spring is a stale report.
 - **A person, or a system outside the platform.** This is a use. One is enough.
 
-Retire a dead chain from its end backwards: the last table first, then the job
-that built it, then that job's input. From the other end, each step breaks a job
-that is still running.
+Retire a dead chain from its end backwards. Stop the last job and deprecate the
+table it writes in the same change, then move to that job's input, which has now
+lost its reader. From the other end, each step breaks a job that is still running.
 
 ## Unread on purpose
 
@@ -192,9 +195,12 @@ BigQuery's job history and PostgreSQL's statistics stop at the table. There, a
 search of the query text gives leads and nothing stronger: `SELECT *` names no
 column, and neither does a view.
 
-The same caution applies where the history is by column. A `SELECT *` counts as a
-read of every column, so the list is shorter than the truth, and reading by
-the upkeep jobs above makes it shorter again. Some columns that nobody selects
+Where the history is by column, the list can still be wrong in both directions. A
+`SELECT *` counts as a read of every column, and so do the upkeep jobs above, so
+unused columns are missing from the list. On Databricks used columns can be on
+it: a lineage record is written only when the lineage can be inferred, so a
+column that serves only in a join or a filter may have none. There, search the
+query text and the code for each candidate before listing it. Some columns that nobody selects
 are needed all the same: keys, partitioning and clustering columns, a column that
 a row policy filters on, the load timestamp that an incremental job compares.
 Leave them out of the list.
@@ -240,7 +246,7 @@ recovery along the way.
 6. **Drop, one named object at a time.** No wildcard, no generated loop, and no
    `CASCADE`: if the engine refuses because something depends on the table, that
    is a reader the review missed. Write down until when the drop can be undone,
-   which ranges from a month to not at all depending on the engine and its
+   which ranges from 90 days to not at all depending on the engine and its
    settings.
 
 Two shortcuts look like these steps and are not. An expiry date set on the table
