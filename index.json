@@ -75,7 +75,7 @@
     },
     {
       "id": "AIRFLOW-RUN-FAILURE-DIAGNOSIS",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "source_path": "artifacts/AIRFLOW-RUN-FAILURE-DIAGNOSIS",
       "applies_to": {
         "frameworks": ["airflow"]
@@ -232,7 +232,7 @@
     },
     {
       "id": "DATA-INCIDENT-TRACING",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "source_path": "artifacts/DATA-INCIDENT-TRACING",
       "applies_to": {},
       "strength": "on-demand",
@@ -369,7 +369,7 @@
     },
     {
       "id": "DBT-BUILD-FAILURE-DIAGNOSIS",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "source_path": "artifacts/DBT-BUILD-FAILURE-DIAGNOSIS",
       "applies_to": {
         "frameworks": ["dbt"]
@@ -731,7 +731,7 @@
     },
     {
       "id": "ERROR-DIAGNOSIS",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "source_path": "artifacts/ERROR-DIAGNOSIS",
       "applies_to": {},
       "strength": "on-demand",

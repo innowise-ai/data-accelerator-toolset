@@ -160,6 +160,10 @@ so, rather than letting the report imply a certainty the evidence does not carry
 Do not apply a state-changing fix as part of the investigation. Backfills and
 corrective updates are their own decision, made by someone who has read the report.
 
+Once the cause is proven, [data-incident-report](../DATA-INCIDENT-REPORT/SKILL.md)
+covers telling the people who read the data and the owner of the source, checking
+which other tables share the weakness, and the entry for the incident log.
+
 ## Project adaptation
 
 Fill these in for the repository this is installed in: where pipeline code and data
