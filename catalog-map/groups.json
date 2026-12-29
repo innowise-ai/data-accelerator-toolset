@@ -362,5 +362,11 @@
  "GO-VULNERABILITY-REMEDIATION": [
   "General",
   "Go"
+ ],
+ "UNUSED-TABLE-RETIREMENT": [
+  ["Data engineering", "Pipelines, SQL and data safety"],
+  ["Database administration", "Snowflake"],
+  ["Database administration", "Databricks"],
+  ["Database administration", "PostgreSQL and MySQL"]
  ]
 }
