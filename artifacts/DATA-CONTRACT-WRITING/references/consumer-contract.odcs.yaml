@@ -1,0 +1,139 @@
+# The promise to the readers of one served table: what it holds, how fresh it is
+# and what may be summed. Fictional company, fictional data.
+# How the table is built is not here; the model's code is the place for that.
+
+kind: DataContract
+apiVersion: v3.2.0
+id: purchase-order-lines-served
+name: purchase_order_lines_served
+version: 1.0.0
+status: active
+domain: purchasing
+description:
+  purpose: "Purchase order lines for spend reporting."
+  usage: "Sum net_amount_eur over any set of lines. Join dim_supplier on supplier_id."
+  limitations: "Excludes deleted lines. Amounts are ordered, not invoiced. History starts on 2024-01-01."
+
+servers:
+  - server: warehouse
+    type: postgres
+    host: ${WAREHOUSE_HOST}
+    port: 5432
+    database: analytics
+    schema: marts
+
+team:
+  name: data-platform
+  members:
+    - username: data-platform@example.com
+      role: owner
+      description: "Answers for the table and approves a new version of this contract."
+    - username: finance-data@example.com
+      role: steward
+      description: "Signs the meaning of the amounts."
+
+support:
+  - channel: data-platform-help
+    tool: email
+    scope: interactive
+    url: mailto:data-platform@example.com
+
+slaProperties:
+  - id: ready_by
+    property: timeOfAvailability
+    value: "07:00+00:00"
+    description: "Yesterday's lines are in the table by 07:00 UTC, every day."
+  - id: table_freshness
+    property: freshness
+    value: 78
+    unit: h
+    element: fct_purchase_order_lines.source_extracted_at
+    description: "The newest source_extracted_at is never older than 78 hours. Lines change on working days only, so the limit covers a weekend."
+  - id: history
+    property: retention
+    value: 7
+    unit: y
+    element: fct_purchase_order_lines.order_date
+    description: "A line is removed seven years after its order date, and not earlier."
+
+customProperties:
+  - property: changeNoticeDays
+    value: 30
+    description: "A breaking change is announced 30 days ahead, and the old column stays readable for that time."
+
+schema:
+  - name: fct_purchase_order_lines
+    physicalType: table
+    description: "Purchase order lines that were not deleted."
+    dataGranularityDescription: "One row per po_id and line_no."
+    properties:
+      - name: po_id
+        logicalType: string
+        physicalType: text
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+        description: "The purchase order the line belongs to."
+      - name: line_no
+        logicalType: integer
+        physicalType: integer
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 2
+        description: "The number of the line within the order."
+      - name: supplier_id
+        logicalType: string
+        physicalType: text
+        required: true
+        description: "The supplier the order went to. Joins dim_supplier."
+      - name: order_date
+        logicalType: date
+        physicalType: date
+        required: true
+        description: "The day the order was placed, in UTC."
+      - name: material_no
+        logicalType: string
+        physicalType: text
+        required: true
+        description: "The material that was ordered."
+      - name: quantity
+        logicalType: integer
+        physicalType: integer
+        required: true
+        description: "The ordered units, in the unit of measure of the material."
+        customProperties:
+          - property: additivity
+            value: semi-additive
+            description: "Sum only within one material_no. Across materials the units differ."
+      - name: net_amount_eur
+        logicalType: number
+        physicalType: numeric(18,2)
+        required: true
+        description: "The amount of the line without tax, converted to euros at the rate of the order date."
+        customProperties:
+          - property: additivity
+            value: additive
+      - name: unit_price_eur
+        logicalType: number
+        physicalType: numeric(18,4)
+        required: true
+        description: "net_amount_eur divided by quantity."
+        customProperties:
+          - property: additivity
+            value: non-additive
+            description: "Never sum or average. For a set of lines, divide the sum of net_amount_eur by the sum of quantity."
+      - name: source_extracted_at
+        logicalType: timestamp
+        logicalTypeOptions:
+          timezone: true
+        physicalType: timestamptz
+        required: true
+        description: "When the source wrote the row."
+    quality:
+      - id: grain
+        metric: duplicateValues
+        arguments:
+          properties: [po_id, line_no]
+        mustBe: 0
+        dimension: uniqueness
+        description: "One row per line, so a sum over the table counts every line once."

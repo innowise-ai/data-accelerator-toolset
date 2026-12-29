@@ -205,6 +205,30 @@
       }
     },
     {
+      "id": "DATA-CONTRACT-WRITING",
+      "version": "0.1.0",
+      "source_path": "artifacts/DATA-CONTRACT-WRITING",
+      "applies_to": {},
+      "strength": "on-demand",
+      "topics": ["data-quality", "ingestion"],
+      "scope": "project",
+      "requires": {
+        "tools": ["datacontract CLI (open source, Python) or another JSON Schema validator, to validate the contract against the published ODCS schema"],
+        "access": ["Read access to the source's delivered files or the served table, to take names, types and keys from the data"]
+      },
+      "presentation": {
+        "name": "Write a data contract with a source or with a table's consumers",
+        "summary": "Drafts the agreement with a source system, or the promise to the consumers of a served table, as a validated Open Data Contract Standard file, with a list of open points for the owner.",
+        "benefits": [
+          "Turns the assumptions hidden in staging code into clauses the source owner can confirm or refuse",
+          "Covers what schemas leave out: file format, ready-by time, quiet days, delete marking, owner and change notice",
+          "Tells consumers the grain, the freshness and which measures are safe to sum",
+          "Validates the file against the published ODCS schema and tries it on a real delivery",
+          "Names the check that enforces each clause, and the clauses nothing checks"
+        ]
+      }
+    },
+    {
       "id": "DATA-INCIDENT-TRACING",
       "version": "0.1.2",
       "source_path": "artifacts/DATA-INCIDENT-TRACING",

@@ -5,8 +5,8 @@ Human-readable index of every artifact in this catalog, generated from
 Regenerate this file whenever artifacts are added, removed or re-described in
 the index — it is a rendering of `index.json`, not a second source of truth.
 
-89 artifacts today: 43 data-engineering specific (dbt, Snowflake, Spark, Databricks, Airflow, connectors that feed pipelines,
-PostgreSQL extraction, idempotent writes, backfills, schema changes, Cortex agent regression checks, Python pipeline code, sensitive data handling, stack-agnostic pipeline quality, lakehouse
+90 artifacts today: 44 data-engineering specific (dbt, Snowflake, Spark, Databricks, Airflow, connectors that feed pipelines,
+PostgreSQL extraction, idempotent writes, backfills, schema changes, data contracts, Cortex agent regression checks, Python pipeline code, sensitive data handling, stack-agnostic pipeline quality, lakehouse
 layering, job orchestration, streaming queries and metric definitions), 8 for Power BI, 8 for Tableau,
 5 for containers, local environments and Kubernetes, 2 for infrastructure as code, 1 for database administration, and 22
 general skills, three of them for Go modules and the rest for any stack. All are `on-demand` except
@@ -23,7 +23,7 @@ An artifact is only installed into a project if `accelerator-setup`'s
 questionnaire and scan match it — this list is the full menu, not what any
 one project gets.
 
-## Data engineering (43)
+## Data engineering (44)
 
 | Skill | Applies to | Topic(s) | What it does |
 |---|---|---|---|
@@ -33,6 +33,7 @@ one project gets.
 | **Plan and run a backfill that changes only what it should** (`BACKFILL-PLANNING`) | sql, python | orchestration, data-quality | Plans a backfill or replay of historical data so it rewrites only the intended window, can be paused, resumed and rolled back, and ends with a reconciliation of what changed and a notice to the people who read the numbers. |
 | **Keep a configuration form in step with the code that reads it** (`CONFIG-FORM-SCHEMA-ALIGNMENT`) | any | code-review | Checks that a component's config type, its JSON Schema and its UI schema describe the same fields, so a setting saved in the form is the setting that runs. |
 | **Harden a scheduled connector against silently dropped connections** (`CONNECTOR-CONNECTION-HARDENING`) | any | ingestion, code-review | Makes a connector that runs on a schedule survive connections that die while it is idle, and fail fast instead of hanging when they do. |
+| **Write a data contract with a source or with a table's consumers** (`DATA-CONTRACT-WRITING`) | any | data-quality, ingestion | Drafts the agreement with a source system, or the promise to the consumers of a served table, as a validated Open Data Contract Standard file, with a list of open points for the owner. |
 | **Trace wrong data when the pipeline succeeded** (`DATA-INCIDENT-TRACING`) | any | debugging, data-quality | Traces wrong data back to the code that produced it when the pipeline reported success. |
 | **Build data quality controls: quarantine, release diff, scorecards** (`DATA-QUALITY-CONTROLS`) | any | data-quality, ingestion | Builds the controls that keep invalid records out of published data, show what each publish changes, and score data quality per source and stage. |
 | **Design Databricks declarative pipelines: table types, expectations, CDC** (`DATABRICKS-DECLARATIVE-PIPELINE-DESIGN`) | databricks | ingestion, data-modeling, data-quality | Designs Lakeflow pipelines (formerly DLT): a streaming table or materialized view per dataset, expectations, AUTO CDC and Auto Loader ingestion, without a full refresh losing history. |

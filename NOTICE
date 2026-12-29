@@ -744,3 +744,61 @@ Upstream licence text, reproduced in full as published:
        WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
        See the License for the specific language governing permissions and
        limitations under the License.
+
+
+-------------------------------------------------------------------------------
+DataWithBaraa/claude-code-data-engineering-skills
+-------------------------------------------------------------------------------
+
+Upstream:  https://github.com/DataWithBaraa/claude-code-data-engineering-skills (commit c44e0bdedb4527177d17add188a3b9dcead1844f)
+Licence:   MIT
+Copyright: Copyright (c) 2026 Data With Baraa
+
+DATA-CONTRACT-WRITING: upstream has a step list for writing a contract with a
+source system, a second one for building a source's column metadata, and one
+step of a third for the contract with a table's consumers, with an example
+contract and an example metadata file. The artifact takes from them the clauses
+of the source contract, the rule that a contract holds facts and agreements and
+never transformations, names and types from a script and descriptions only from
+documents, the list of open points, the additivity mark on measures, and the
+purchasing example, which was rewritten. The steps were rewritten as prose that
+explains what breaks without each clause, and both sides were put into one
+artifact. The examples were moved from version 3.1.0 of the Open Data Contract
+Standard to 3.2.0. Defects were fixed: a uniqueness check that concatenated the
+key columns, the file encoding in a custom property although the standard now
+has a field for it, no stated quoting rule, and nothing on what a day without
+changes looks like. Content was added that upstream does not contain, including
+the difference between observed, documented and agreed, the scope of a rule, the
+consumer clauses, the places where the standard is easy to misread, contract
+versions, and the map from each clause to the check that enforces it. Upstream's
+HTML pages and fonts were not taken. The example contracts were validated
+against the published ODCS 3.2.0 JSON schema and run against sample data with
+the datacontract CLI 1.3.1.
+
+Artifacts derived from this source:
+
+  DATA-CONTRACT-WRITING <- skills/contract, skills/metadata, skills/data-product
+
+Upstream licence text, reproduced in full:
+
+    MIT License
+
+    Copyright (c) 2026 Data With Baraa
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
