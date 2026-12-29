@@ -30,7 +30,7 @@ review only against a development or CI target, in a schema that can be thrown
 away, with a role that cannot write anywhere else. Never point it at production,
 and ask the user before any `dbt run` or `dbt build`, which write tables.
 
-Two details change what the compiled file shows:
+Three details change what the compiled file shows:
 
 - **`is_incremental()` is resolved at compile time against the target.**
   Compiled against a schema where the model does not exist yet, the result is
@@ -47,6 +47,12 @@ Two details change what the compiled file shows:
   The full list, with the transaction boundaries, is in `logs/dbt.log`. Read it
   there before reporting what an incremental run deletes or that it is not
   atomic.
+- **A branch on `target`, `var` or `env_var` compiles only with the values of
+  the target used.** Compiled against dev or CI, an
+  `{% if target.name == 'prod' %}` block is not rendered at all, so a wrong join
+  inside it compiles clean here and first runs in production. Read such branches
+  in the source with their production values, and list them in the report as not
+  compiled rather than counting them under "Compiled SQL read".
 
 A change to a macro is small in the diff and large in effect, the data version
 of the shared helper in the blast-radius section. List the models it reaches
@@ -89,7 +95,9 @@ Some writes are safe by construction, as long as their input and ordering are
 deterministic, and the re-run question is not a finding against them: a `table`
 materialization or a full overwrite; an overwrite of whole partitions or of an
 exact window, such as `insert_overwrite` or Delta's `replaceWhere`, which take no
-`unique_key`; and an append that records each loaded unit, a file name, batch id
+`unique_key`, as long as the adapter really replaces partitions (on Snowflake
+`insert_overwrite` replaces the whole table, and is safe only if the model
+selects all of it); and an append that records each loaded unit, a file name, batch id
 or offset range, in the same transaction as the data and skips a unit already
 recorded. The design side of every item above, and a run-twice test that proves
 the answer, is in
@@ -158,20 +166,30 @@ first. The questions for a change to one:
     target row whose key appears in the batch, so the window is rebuilt and a row
     removed from the source goes with it. Asking for the row id here is the
     wrong fix, because rows removed from the source would then never be deleted.
+    One case still escapes: a window with no rows left in the source puts no key
+    in the batch, so nothing is deleted and its stale rows stay. The same holds
+    for a dynamic `insert_overwrite`, which replaces only the partitions present
+    in the batch. Do not report source deletions as handled unless an empty
+    window is covered too.
     The risk with this strategy is a coarse key that is not the window, such as
     `customer_id` on a batch of one day's orders: it deletes every earlier row
     of those customers and inserts only today's, with no error.
-  - `insert_overwrite` takes no `unique_key`; it replaces partitions.
+  - `insert_overwrite` takes no `unique_key`. What it replaces depends on the
+    adapter: the partitions in the batch on BigQuery, Spark and Databricks, and
+    always the whole table on Snowflake, which has no partition overwrite.
 - **Which column does the `is_incremental()` filter read**, and when does it
   move? An ingestion timestamp moves when the row lands. An event timestamp can
   arrive already in the past and fall below the watermark for good.
 - **Is there a lookback for late rows**, and does the strategy absorb it? A
-  lookback window re-reads rows already loaded; `merge` or `delete+insert` on the
-  window replaces them, `append` duplicates them. `insert_overwrite` replaces
-  whole partitions, not the rows re-read, so its filter has to select whole
-  partitions: a three-hour lookback on a table partitioned by day replaces the
-  day with those three hours and drops the rest of it. Without `partition_by` on
-  Spark and Databricks it replaces the whole table.
+  lookback window re-reads rows already loaded; `merge` replaces them by key and
+  `append` duplicates them. The two strategies that replace a window replace the
+  whole window, not the rows re-read, so their filter has to select whole
+  windows. With `delete+insert` keyed on `order_date`, a three-hour lookback puts
+  today's date in the batch, dbt deletes every row of the day and inserts only
+  the last three hours, with no error. `insert_overwrite` does the same to a
+  daily partition. Without `partition_by` on Spark and Databricks, and always on
+  Snowflake, `insert_overwrite` replaces the whole table, so a filter that
+  selects one day erases all other history on the first incremental run.
 - **Do the rows already in the table need the new logic?** An incremental run
   touches only new rows. A change to a calculation leaves every earlier row
   computed the old way, so the table mixes two definitions with no column saying
@@ -199,8 +217,12 @@ gigabyte nightly is noise, the same query every fifteen minutes is not.
   read by the columns a query touches, so a final `SELECT *` from a wide source
   in a model built as a table or incremental reads and writes every column on
   each run, including the ones no reader uses. Two cases are not findings. Through
-  a view, columns are pruned: a view costs what its readers select, and only a
-  reader that itself selects `*` reads every column. An import CTE such as
+  a view, columns are pruned: a view costs the columns its readers select plus
+  the columns the view itself needs, and only a reader that itself selects `*`
+  reads every column. The view's own needs can be every column: a column used by
+  its `DISTINCT`, joins, filters or window functions is read whatever the reader
+  selects, so `select id` from a view defined as `select distinct * from raw`
+  reads all of `raw`. An import CTE such as
   `select * from {{ ref('stg_orders') }}` followed by a final select of named
   columns is pruned the same way, and flagging it is noise.
 - **An expression on the partition or clustering column.** `WHERE
@@ -222,7 +244,11 @@ number leaves out:
   clustered table that is an upper bound, since block pruning by the clustering
   columns happens only when the query runs. `total_bytes_billed` of runs that
   already happened, in `INFORMATION_SCHEMA.JOBS`, is the measured figure.
-- Snowflake's `EXPLAIN` gives `partitionsTotal` and `partitionsAssigned`.
+- Snowflake's `EXPLAIN` gives `partitionsTotal` and `partitionsAssigned`, a
+  compile-time upper bound. Pruning at run time, join pruning in particular, can
+  scan far less: a large fact joined to a small filtered dimension can show every
+  partition assigned and prune most of them when it runs. The query profile of a
+  real run, or `partitions_scanned` in `QUERY_HISTORY`, is the measured figure.
 - Spark's `df.explain()` lists `PartitionFilters` on the file scan, empty when no
   partition is pruned. That is not proof of a full scan: on Delta, file-level
   data skipping by column statistics, liquid clustering or Z-ORDER can still
