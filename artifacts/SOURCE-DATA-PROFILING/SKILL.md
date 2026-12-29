@@ -82,11 +82,12 @@ the date does. Real values are printed only for code columns such as a currency,
 where the spelling is the finding. Three things leak rows without being asked:
 error messages, which quote the line that failed; summary commands, which show
 minimum and maximum values; and printing a "header" from a file that has none.
-Before each file is confirmed to have a header, look at its first line masked.
+Before a file is confirmed to have a header, look at its first line masked, and
+ask the user when the masked line does not settle it.
 
 The queries, in an order that works, are in
-[references/duckdb-queries.md](references/duckdb-queries.md). What differs in
-Spark is in [references/spark.md](references/spark.md).
+[references/duckdb-queries.md](references/duckdb-queries.md), with a section on
+starting from tables or Parquet instead of text files. What differs in Spark is in [references/spark.md](references/spark.md).
 
 ## What to look for
 
@@ -103,12 +104,16 @@ per file and report the exceptions.
 - **Delimiter and quoting.** An unescaped quote or delimiter shifts every later
   value in the line, or swallows the lines after it. Count the lines the parser
   rejects, and check that lines read, lines rejected and the header add up to the
-  lines in the file. Quoted line breaks are the one innocent reason they do not.
+  lines in the file. Three differences are innocent: line breaks inside quoted
+  values, blank lines, and a last line without a line break. Anything else is lost
+  data, usually an unclosed quote that swallowed the lines after it.
 - **Encoding.** A Latin-1 file read as UTF-8 loses its umlauts, visibly. A UTF-8
   file read as Latin-1 usually loads without an error, and turns `ü` into two wrong characters that
   look like data. Test for valid UTF-8 first, because a file with accented
-  letters that passes is almost certainly UTF-8. Windows-1252 is often labelled
-  Latin-1 and differs in the euro sign and curly quotes.
+  letters that passes is almost certainly UTF-8. No test on the bytes proves
+  which single-byte encoding it is instead: Windows-1252 is often labelled Latin-1,
+  and Central European or Cyrillic files load under either name as wrong letters.
+  Check that the letters belong to the source's language.
 - **Null tokens.** `NULL`, `\N`, `N/A`, `0000-00-00` and the empty field can all
   mean "missing" in one column. Each one missed becomes a value: it passes a
   not-null check, joins to nothing, and counts as a distinct customer.
@@ -168,6 +173,9 @@ Normalising is itself a claim. Stripping zeros is right when the padded and the
 bare form are the same supplier, and merges two suppliers when they are not.
 Check that the rows it brings together agree on their other columns.
 
+Rows with an empty key part are counted apart. They are neither unique nor copies
+of each other, and a deduplication that groups them deletes valid rows.
+
 When the key does repeat, find out why before choosing how to deduplicate. The
 columns that differ between two copies say what they are. If nothing differs, the
 row was sent twice. If only a load timestamp differs, each delivery repeats the
@@ -200,8 +208,10 @@ count measures the formatting problem. Then look at where the orphans are. If
 they all fall in the oldest period, the parents were archived before the extract
 begins, and the rows are valid. If they cluster in the newest, the parent file was
 extracted before the child file. If they are spread evenly, either the key is
-wrong or parents are really missing. The three need different decisions, so the
-share alone is not a finding.
+wrong or parents are really missing. And if the parent file had rejected lines, the
+missing parents may be the ones this profile could not read, which is a finding
+about that file. Each needs a different decision, so the share alone is not a
+finding.
 
 ### Missing days, ended tables and deletes
 
@@ -221,7 +231,8 @@ answered, so write it down as an open question.
 ### Personal data
 
 Search values as well as names, because an e-mail address in a comment field is
-as personal as one in `CONTACT_EMAIL`. Report the column, the kind of data and the
+as personal as one in `CONTACT_EMAIL`, and names as well as values, because no
+pattern recognises a person's name or a birth date. Report the column, the kind of data and the
 number of filled rows. Mark every such column before the first load:
 once it has been copied into the raw layer, its history and its backups, removing
 it is a project.
@@ -257,7 +268,8 @@ Script: <path>. Full scan: <yes, or what was left out and why>.
 |---|---|---|---|---|---|
 | 1 | Each monthly file repeats the previous month; only UPDATED_AT differs | 1,389,204 rows, 5.6% | Amounts counted twice | Will every file repeat the previous month? | contract |
 | 2 | Same rows as finding 1 | 1,389,204 rows | Amounts counted twice | One row per PO_ID, LINE_NO, from the latest file | pipeline |
-| 3 | SUPPLIER_ID written three ways | 48,212 IDs, 41,870 suppliers | Joins lose rows without an error | Trim and pad to eight digits | pipeline |
+| 3 | SUPPLIER_ID written three ways | 48,212 IDs, 41,870 suppliers | Joins lose rows, or two suppliers merge | Are the padded and the bare form always the same supplier? | contract |
+| 4 | Same IDs as finding 3 | 48,212 IDs | Joins lose rows without an error | Trim and pad to eight digits once confirmed | pipeline |
 
 ## Facts for the contract
 Format per file, null tokens, date and number formats with the day they switch,

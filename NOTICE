@@ -769,7 +769,8 @@ Spark queries, scanning without loading files into memory, masking of everything
 the script prints and the ways an engine leaks rows, the reader defaults that
 hide defects, uniqueness tested before and after normalising an ID, and the
 separation of observed facts from confirmed ones. The queries were run with
-DuckDB 2.0 and Spark 4.3 on a synthetic extract with planted defects.
+DuckDB 1.5 and 2.0 and Spark 4.0 and 4.3 on synthetic extracts with planted
+defects.
 
 Artifacts derived from this source:
 
