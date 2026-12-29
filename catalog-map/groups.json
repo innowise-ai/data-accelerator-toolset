@@ -229,6 +229,10 @@
   "Data engineering",
   "Pipelines, SQL and data safety"
  ],
+ "SOURCE-DATA-PROFILING": [
+  "Data engineering",
+  "Pipelines, SQL and data safety"
+ ],
  "SENSITIVE-DATA-HANDLING": [
   "Data engineering",
   "Pipelines, SQL and data safety"
