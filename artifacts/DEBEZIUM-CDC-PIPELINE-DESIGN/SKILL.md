@@ -122,24 +122,33 @@ What `before` contains depends on the source. With PostgreSQL's default replica
 identity, an update's `before` is empty and a delete's `before` holds only the
 key columns. An apply step that reads old values from `before` gets nulls there.
 
-## The position you order by
+## The order you apply by
 
 Every event carries the position of its change in the source's log. That
 position, not arrival order and not a timestamp, is what tells the apply step
-which of two events for the same row is newer.
+which of two events for the same row is newer. On its own it is not enough: it
+says nothing about a snapshot row against a streamed change on PostgreSQL, and
+it restarts on another server. So build one sortable value per event where the
+events land, `src_order`, from three parts in this order:
 
-| Source | Position fields in `source` | How to compare |
+1. **An epoch**, a small number you increment when positions stop being
+   comparable or a snapshot is repeated (below). Zero-pad it.
+2. **A phase**: `0` for a snapshot row (`op = r`), `1` for a streamed change.
+3. **The source position**, built so that it sorts as text:
+
+| Source | Position fields in `source` | Into `src_order` |
 |---|---|---|
-| PostgreSQL | `lsn` | As a 64-bit integer |
-| MySQL | `file`, `pos`, `row` | File sequence number, then position, then row within the event; build one sortable value |
-| SQL Server | `commit_lsn`, `change_lsn`, `event_serial_no` | In that order; the LSNs are fixed-width hex strings and sort as strings |
+| PostgreSQL | `lsn` | The 64-bit integer, zero-padded to 20 digits |
+| MySQL | `file`, `pos`, `row` | The file's sequence number (the digits after its last dot), then `pos`, then `row`, each zero-padded |
+| SQL Server | `commit_lsn`, `change_lsn`, `event_serial_no` | In that order. The LSNs are fixed-width hex strings; `event_serial_no` is an integer, so zero-pad it. Snapshot rows have `change_lsn` and `event_serial_no` null, which makes a concatenation null on most engines and the row unable to accept any later change, so write `00000000:00000000:0000` and `0` for them |
 
-Two properties make a position usable as a guard, and both are worth checking
-rather than assuming:
+Two properties make the position usable as a guard between streamed changes,
+and both are worth checking rather than assuming:
 
 - **It increases for each change to one row.** Across different rows the order
-  can differ from commit order: on PostgreSQL a long transaction's changes have
-  lower LSNs than a short transaction that committed first. For one row it
+  can differ from commit order: on PostgreSQL `lsn` is where a change was
+  written, not where its transaction committed, so a long transaction's changes
+  have lower LSNs than a short transaction that committed first. For one row it
   holds, because the second writer waits for the first to commit before it can
   change the row. The guard below compares positions of one key only, which is
   why it is safe.
@@ -147,64 +156,103 @@ rather than assuming:
   are the same change delivered twice, so the apply step can skip the second.
   This is why the guard below uses `>` where the timestamp merge in
   [idempotent-write-design](../IDEMPOTENT-WRITE-DESIGN/SKILL.md) uses `>=`: there
-  a tie can be two different versions, here it cannot.
+  a tie can be two different versions, here it cannot. One MySQL setting breaks
+  this: with `binlog_transaction_compression = ON` the connector unpacks each
+  transaction from one compressed binlog event, and the changes inside it share
+  that event's `file` and `pos`, so two updates of one row in one transaction can
+  carry the same position. This is read from the connector's code rather than
+  observed. Check the setting; where it is on, append the Kafka partition offset
+  to `src_order` as a last tiebreaker, and deduplicate the raw table on topic,
+  partition and offset rather than on key and position.
 
-On MySQL the file name and position belong to the server the connector reads.
-After a failover to another server, even with GTIDs, they continue from that
-server's binlog and can compare lower than the positions already stored, so
-the guard would reject every new change. Plan the failover: either take a new
-snapshot after it, or store an epoch ahead of the position and increment it when
-the connector moves to another server.
+**Why the phase.** A snapshot row and a streamed change cannot be compared by
+position on PostgreSQL. A transaction that writes a row before the snapshot
+point and commits after it is not in the snapshot, and its change streams
+afterwards with an LSN lower than the snapshot rows' position. A guard on
+position alone rejects it and keeps the snapshot's older value, with no error.
+Within one epoch every streamed change outranks every snapshot row, and that is
+correct on all three sources: the stream carries every change committed after
+the snapshot, and a streamed change from before a snapshot row carries the
+complete row as of its commit (apart from unchanged TOAST values, below), so
+whatever is newer than it also streams. MySQL
+and SQL Server positions follow commit order, so there the phase only confirms
+what the position already says.
 
-All rows of one initial snapshot carry the same position, the point the
-snapshot was taken at, and every streamed change after it carries a higher one.
-That is what lets the guard settle the overlap between snapshot and stream.
+**When to increment the epoch.** Increment it, with the connector stopped and
+every event of the old epoch landed, in two cases:
+
+- **The connector moves to another MySQL server.** `file` and `pos` belong to
+  the server the connector reads. After a failover, even with GTIDs, they
+  continue from the new server's binlog and can compare lower than the positions
+  already stored, so the guard rejects every new change while the connector looks
+  healthy. A new snapshot alone does not help: its rows carry the new server's
+  positions too. Increment the epoch on every failover; take a new snapshot in
+  the new epoch if you also want one.
+- **A snapshot is repeated for a table the target already holds**: a new
+  snapshot after a lost slot or a purged log, or an incremental snapshot to
+  resynchronise a table. See [Snapshot, then stream](#snapshot-then-stream) for
+  what to do when it completes.
 
 ## Land the events raw first
 
 Write the events, unchanged and append only, to a raw table or files before
-applying them: key, `op`, `before`, `after`, the position, `source.ts_ms`, and
-the Kafka topic, partition and offset. Apply from there into the replica.
+applying them: key, `op`, `before`, `after`, the position and `src_order`,
+`source.ts_ms`, and the Kafka topic, partition and offset. Apply from there into
+the replica.
 
 This is what makes the apply step repairable. A bug in the merge, a missed
 delete or a column read from the wrong image is fixed by correcting the merge
-and re-applying from the raw events. Without them the only way to repair the
-target is a new snapshot of the source, which is the expensive operation the
-whole design tries to avoid. Deduplicate the raw table on topic, partition and
-offset, or on key and position, so a redelivered batch lands once. This is the
-bronze layer in [medallion-layer-boundaries](../MEDALLION-LAYER-BOUNDARIES/SKILL.md).
+and re-applying from the raw events into an empty replica, then swapping it in.
+Re-applying into the damaged replica repairs nothing: each damaged row already
+stores the order of its newest event, so the guard rejects that event again and
+the run succeeds with the wrong values in place. If a rebuild is too large,
+reset `src_order` for the affected keys first. Without the raw events the only
+way to repair the target is a new snapshot of the source, which is the expensive
+operation the whole design tries to avoid. Deduplicate the raw table on topic,
+partition and offset, or on key and position, so a redelivered batch lands once.
+This is the bronze layer in
+[medallion-layer-boundaries](../MEDALLION-LAYER-BOUNDARIES/SKILL.md).
 
 Kafka topics are not this record. Their retention ends, and a compacted topic
 keeps only the latest record per key, so a replay from the topic is a replay of
 current state, not of history.
 
-## Apply: merge on the key, guarded by position in every branch
+## Apply: merge on the key, guarded by order in every branch
 
 ```sql
 MERGE INTO replica.customers t
 USING (
-    SELECT id, name, email, op, src_pos
+    SELECT id, name, email, op, src_order
     FROM (
         SELECT e.*,
-               ROW_NUMBER() OVER (PARTITION BY id ORDER BY src_pos DESC) AS rn
+               ROW_NUMBER() OVER (PARTITION BY id ORDER BY src_order DESC) AS rn
         FROM raw.customers_events e
         WHERE e.batch_id = :batch_id
+          AND e.op IN ('c', 'r', 'u', 'd')   -- not tombstones or truncates
     ) ranked
     WHERE rn = 1
 ) s
 ON t.id = s.id
-WHEN MATCHED AND s.src_pos > t.src_pos AND s.op = 'd' THEN UPDATE SET
-    is_deleted = TRUE, src_pos = s.src_pos
-WHEN MATCHED AND s.src_pos > t.src_pos THEN UPDATE SET
-    name = s.name, email = s.email, is_deleted = FALSE, src_pos = s.src_pos
-WHEN NOT MATCHED THEN INSERT (id, name, email, is_deleted, src_pos)
-    VALUES (s.id, s.name, s.email, s.op = 'd', s.src_pos);
+WHEN MATCHED AND s.src_order > t.src_order AND s.op = 'd' THEN UPDATE SET
+    is_deleted = TRUE, src_order = s.src_order
+WHEN MATCHED AND s.src_order > t.src_order THEN UPDATE SET
+    name = s.name, email = s.email, is_deleted = FALSE, src_order = s.src_order
+WHEN NOT MATCHED THEN INSERT (id, name, email, is_deleted, src_order)
+    VALUES (s.id, s.name, s.email, s.op = 'd', s.src_order);
 ```
 
 `name` and `email` come from `after`; for a delete they are null, and the key
 comes from the event key. Each part guards against a specific way of diverging:
 
-- **The position guard is on every matched branch, the delete included.** A
+- **Only row events reach the merge.** The raw table holds tombstones too, and
+  a tombstone has the delete's key and no `op` or position. Unfiltered, it ties
+  with its delete for `rn = 1`: PostgreSQL, Snowflake and Oracle sort nulls
+  first under `DESC`, so the tombstone wins and the delete is lost. A tombstone
+  for a key the target has not seen is inserted with a null order, which blocks
+  every later event for that key. DuckDB sorts nulls last, so a test there
+  does not show the first case. Truncate events have no key either; they are
+  applied separately, as described under truncates below.
+- **The order guard is on every matched branch, the delete included.** A
   delete without it lets a replayed old delete mark deleted a row that was
   inserted again after it. This is the most common defect in hand-written CDC
   merges, including widely copied examples: the update branch is guarded and the
@@ -235,19 +283,28 @@ parallel apply of batches. The guard makes the result independent of all of
 these, which is cheaper than proving none of them will happen.
 
 **Unchanged large values on PostgreSQL.** With the default replica identity, an
-update that does not touch a TOASTed column (large `text`, `jsonb`, `bytea`
-values) does not carry its value. Debezium writes the placeholder
-`__debezium_unavailable_value` in its place, and a merge that copies it
-overwrites the real value with the placeholder. Either keep the target's value
-when the incoming one is the placeholder, in that column's `SET` expression:
+update that does not touch a TOASTed column (large `text`, `jsonb`, `bytea` or
+array values) does not carry its value. Debezium writes a placeholder in its
+place, `__debezium_unavailable_value` unless `unavailable.value.placeholder`
+changes it, and a merge that copies it overwrites the real value. The
+placeholder means "unchanged since this key's previous change", which a test on
+the winning event alone cannot honour: when one batch holds an update that sets
+the column and a later one that does not, `rn = 1` keeps the later one and its
+placeholder, and a key the target has not seen yet would be inserted with the
+literal placeholder.
 
-```sql
-notes = CASE WHEN s.notes = '__debezium_unavailable_value' THEN t.notes ELSE s.notes END
-```
+Two ways out:
 
-or set `REPLICA IDENTITY FULL` on the table, which puts the whole old row in the
-WAL and costs log volume on every update. The placeholder is configurable
-(`unavailable.value.placeholder`), so match the value the connector uses.
+- **`REPLICA IDENTITY FULL`** on the table puts the whole old row in the WAL, so
+  every update carries every value. It costs log volume on every update and
+  delete. Prefer it for `bytea` and array columns: the placeholder reaches them
+  as bytes (base64 with the JSON converter) or as an array built from it, not as
+  the text a comparison looks for.
+- **A position per large column.** Store the column's own `src_order` next to
+  it, take per key the newest event in the batch whose value is not the
+  placeholder, and apply it whenever it is newer than the column's stored
+  order, even when the row's guard rejects the event. The merge, tested on the
+  cases below, is in [references/unchanged-toast.md](references/unchanged-toast.md).
 
 **Flattened events.** The `ExtractNewRecordState` transform replaces the
 envelope with the `after` row, which is easier to load and loses what the merge
@@ -282,10 +339,23 @@ Three other places lose deletes before the merge sees them:
   `delete.retention.ms` (one day by default). A consumer that falls further
   behind than that, or one that starts from the beginning later, never sees the
   delete or the tombstone, and keeps the row.
-- **Truncate.** Debezium skips truncate events unless `skipped.operations` is
-  changed (its default is `t`). A `TRUNCATE` at the source then leaves the
-  target unchanged. If the source truncates tables, capture the event and
-  decide what it means for the target, or schedule a reconciliation.
+- **Truncate.** On PostgreSQL and MySQL, Debezium skips truncate events unless
+  `skipped.operations` is changed (its default is `t`), so a `TRUNCATE` at the
+  source leaves the target unchanged. If the source truncates tables, capture
+  the event, but keep it out of the row merge: it describes the whole table and
+  has no message key, so in the merge it matches no row and inserts a row with a
+  null key while the truncated rows stay live. Apply it on its own, between the
+  row events ordered before and after it, as a table-level soft delete that
+  stamps the truncate's order on the rows it removes:
+
+  ```sql
+  UPDATE replica.customers
+  SET is_deleted = TRUE, src_order = :truncate_order
+  WHERE src_order < :truncate_order;
+  ```
+
+  The SQL Server connector emits no truncate events at all, so there the only
+  remedy is a scheduled reconciliation.
 - **The flattening transform's default**, above.
 
 ## Snapshot, then stream
@@ -296,8 +366,29 @@ snapshot started at. On PostgreSQL and MySQL the snapshot and the start of the
 stream are consistent, so a clean run has no gap and no overlap. Overlap happens
 anyway: a snapshot interrupted by a restart is read again from the start, a
 re-snapshot of one table re-emits its rows, and offsets committed periodically
-re-send recent events. The guard handles all of it, because a snapshot row
-carries the snapshot's position and loses to any later change.
+re-send recent events. The guard handles the changed and re-sent rows, because
+`src_order` ranks a snapshot row below every streamed change of its epoch and
+a later snapshot's rows above an earlier one's.
+
+What the guard cannot handle is a row deleted between two snapshots. A
+snapshot emits only rows that exist, so a row deleted after an interrupted
+first attempt, or during the gap left by a lost slot or a purged log, gets no
+event at all and stays live in the target. Run every repeated snapshot of a
+table the target already holds in a new epoch, and when it has completed,
+soft-delete the table's rows still at an older epoch: the snapshot did not
+contain them and no change has touched them since, so they no longer exist at
+the source.
+
+```sql
+UPDATE replica.customers
+SET is_deleted = TRUE, src_order = :new_epoch_lowest_order   -- e.g. '0002' || '0' || 20 zeros
+WHERE src_order < :new_epoch_lowest_order AND NOT is_deleted;
+```
+
+Loading the repeated snapshot into an empty target and swapping it in does the
+same. An initial snapshot that Debezium restarted by itself is the case nobody
+schedules: if the connector restarted during it, compare the key sets once it
+has finished (see [Prove it](#prove-it)).
 
 The default initial snapshot (`snapshot.mode=initial`) reads each table in one
 pass, and on a large table that pass is the problem:
@@ -305,6 +396,15 @@ pass, and on a large table that pass is the problem:
 - On PostgreSQL it runs inside one long transaction. While it is open, vacuum
   cannot remove dead rows anywhere in the database, so a snapshot of hours
   bloats every busy table the application has.
+- On SQL Server the default `snapshot.isolation.mode` is `repeatable_read`,
+  which holds shared locks on the rows read and so blocks the application's
+  updates to them while the snapshot runs; Debezium's documentation says it
+  prevents concurrent updates. `snapshot` isolation does not block writers, but
+  the owner has to enable it on the database (`ALLOW_SNAPSHOT_ISOLATION ON`), and
+  the database then keeps row versions for as long as the snapshot runs.
+- On MySQL, where the snapshot cannot take a global read lock, as on RDS and
+  Aurora, it locks the captured tables and keeps them locked until it has read
+  all of them, blocking writes to them for the whole data snapshot.
 - It reads the table as fast as it can, at the time it is started, competing
   with the application's own queries.
 - If it fails near the end it starts again from the beginning.
@@ -314,13 +414,16 @@ chunks by primary key (`incremental.snapshot.chunk.size`, 1024 rows by default)
 while streaming continues, keeps no long transaction open, resumes from the last
 chunk after a restart, and can be paused. It is started by a signal, usually a
 row inserted into a signal table that the connector captures
-(`signal.data.collection`). Debezium settles the overlap inside each chunk: a
-row changed while its chunk is being read is dropped from the chunk and arrives
-as the streamed change. It needs a primary key, or a surrogate key named in the
-signal. Starting the connector with `snapshot.mode=no_data` and signalling an
-incremental snapshot per table spreads the initial load out under your control.
-Snapshot mode names have changed between Debezium releases, so check them in the
-documentation of the version in use.
+(`signal.data.collection`), which the connector's role must be allowed to insert
+into; on PostgreSQL 13 and later and on MySQL with GTIDs, `read.only=true` runs
+incremental snapshots without one. Debezium settles the overlap inside each
+chunk: a row changed while its chunk is being read is dropped from the chunk and
+arrives as the streamed change. It needs a primary key, or a surrogate key named
+in the signal. Starting the connector with `snapshot.mode=no_data` and
+signalling an incremental snapshot per table spreads the initial load out under
+your control, and on SQL Server and on MySQL without a global read lock it
+avoids the blocking described above. Snapshot mode names have changed between
+Debezium releases, so check them in the documentation of the version in use.
 
 Adding a table to an existing connector does not snapshot it by itself: add it
 to the capture list (and the publication, on PostgreSQL), then signal an
@@ -342,20 +445,31 @@ incremental snapshot of that table.
   advance and WAL accumulates anyway. Set `heartbeat.interval.ms` together with
   `heartbeat.action.query` that updates a small heartbeat table in the
   publication, so there is always an event to confirm.
-- **Failover.** Before PostgreSQL 17, logical slots exist only on the primary,
-  so after a failover the new primary has no slot and the connector needs a new
-  snapshot. PostgreSQL 17 can synchronise slots to a standby; check that the
-  slot and the standby are configured for it before relying on it. MySQL
-  failover is the position epoch problem above.
+- **Failover.** With self-managed streaming replication before PostgreSQL 17,
+  a logical slot exists only on the primary, so after a failover the new primary
+  has no slot and the connector needs a new snapshot, in a new epoch. From
+  PostgreSQL 17 the connector can create a failover slot (`slot.failover=true`)
+  that PostgreSQL synchronises to a standby with `sync_replication_slots` on;
+  check that the slot shows `failover` and `synced` before relying on it. Some
+  managed services, Amazon RDS and Cloud SQL among them, replicate the disk to
+  the standby, so the slot survives a failover there; confirm it for the
+  service in use rather than planning a snapshot that is not needed. MySQL
+  failover is the epoch increment above.
 - **Retention shorter than an outage.** A MySQL binlog purged, or a SQL Server
   change table cleaned up, before the connector reads it leaves a gap the
   connector cannot fill. It stops or takes a new snapshot, depending on
-  configuration. Retention has to outlast the longest outage you are willing to
+  configuration; apply that snapshot in a new epoch, as described under
+  snapshots. Retention has to outlast the longest outage you are willing to
   recover from without one.
 - **The schema history topic.** The MySQL and SQL Server connectors keep the
   DDL history of the source in a Kafka topic. It needs a single partition,
   unlimited retention and no compaction, and it belongs to one connector. If it
-  is lost or trimmed, the connector cannot restart from its offset.
+  is lost or trimmed, the connector cannot restart from its offset. Restarting
+  once with `snapshot.mode=recovery` rebuilds the topic from the source tables'
+  current structure and keeps the offset, which is right only if no schema
+  change was committed since the connector last stopped; otherwise the events
+  in between would be read with the wrong structure, and a new snapshot in a
+  new epoch is the way back.
 - **Numbers encoded as bytes.** The default `decimal.handling.mode=precise`
   writes `NUMERIC` and `DECIMAL` as bytes, which look like base64 strings with
   the JSON converter. `string` keeps the exact value as text; `double` loses
@@ -369,7 +483,8 @@ incremental snapshot of that table.
 
 Test the apply step on a non-production target, with events you control, before
 it runs against the real stream. Each test is a short sequence for one key,
-followed by the expected final state:
+followed by the expected final state. Positions below are streamed changes in
+one epoch unless the test says otherwise:
 
 1. **Replay.** Apply a batch, then apply it again. Nothing may change.
 2. **Out of order.** Apply an update with position 20, then one with position
@@ -382,8 +497,24 @@ followed by the expected final state:
 5. **Replayed old delete.** Apply a create at 10, a delete at 20, a create at
    30, then the delete at 20 again. The row must stay present. This is the test
    that catches an unguarded delete branch.
-6. **Large unchanged value** (PostgreSQL): apply an update whose TOASTed column
-   holds the placeholder. The target must keep the previous value.
+6. **Delete with its tombstone.** Apply a create at 10, then one batch with the
+   delete at 20 and its tombstone. The row must be deleted. A batch holding only
+   a tombstone must insert nothing. Run it on the target engine: one that sorts
+   nulls last hides the failure.
+7. **A transaction that spans the snapshot.** Apply a snapshot row at 200, then
+   a streamed update at 100. The row must hold the update's values. This fails on
+   a guard that compares positions without the phase.
+8. **Repeated snapshot.** Apply snapshot rows for two keys in epoch 1, then a
+   snapshot in epoch 2 that contains only the first, then the soft delete for
+   rows still at an older epoch. The first key must hold the epoch-2 values and
+   the second must be deleted.
+9. **Large unchanged value** (PostgreSQL, if you keep a position per large
+   column): an update whose TOASTed column holds the placeholder must keep the
+   previous value; one batch with an update at 20 that sets the column and an
+   update at 30 that does not must leave the value from 20; and an update at 30
+   with the placeholder for a key the target has not seen, followed by a create
+   at 10, must end with the create's value in that column and the update's
+   values in the others.
 
 Then reconcile against the source at a known point, once the connector has
 passed the source position at which the source side was read: compare the key
@@ -400,8 +531,8 @@ When setting up or reviewing a CDC pipeline, state:
 - why CDC rather than a batch extraction, in one line;
 - per source: what had to be enabled, who changed it, the role the connector
   uses, and the log retention compared with the longest tolerable outage;
-- the position used for ordering and how it is compared, and what happens on a
-  failover;
+- how `src_order` is built, and when the epoch was or will be incremented
+  (failover, repeated snapshot);
 - where raw events land, and how a redelivered batch is deduplicated;
 - the merge, and whether every matched branch is guarded, unmatched deletes are
   kept, and a re-insert clears the delete flag;

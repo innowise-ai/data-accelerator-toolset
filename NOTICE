@@ -552,7 +552,7 @@ the placeholder for unchanged TOAST values, the defaults of the
 ExtractNewRecordState transform, a table without a primary key in a publication
 breaking the application's updates and deletes, heartbeats, failover, binlog and
 change-table retention, the schema history topic, decimal encoding, transaction
-metadata, and six tests for the apply step. Connector and database statements
+metadata, and nine tests for the apply step. Connector and database statements
 were checked against the Debezium 3.7, PostgreSQL, MySQL and SQL Server
 documentation.
 
