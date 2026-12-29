@@ -1,6 +1,6 @@
 ---
 name: data-incident-report
-description: Writing up a data incident once its cause is known - severity, which outputs are stale or wrong and which are not, what consumers can use today, earlier incidents of the same kind, a local fix and one that removes the kind of failure, other tables with the same weakness, draft messages to the consumers and to the source owner, and an entry for the incident log. Use when the cause of a failed load or of wrong data has been found and people have to be told, or when asked for an incident report, a stakeholder update, a message to a source team or an incident log entry. Not for finding the cause.
+description: Writing up a data incident once its cause is known - severity, which outputs are stale, incomplete or wrong and which are not, what consumers can use today, earlier incidents of the same kind, a local fix and one that removes the kind of failure, other tables with the same weakness, draft messages to the consumers and to the source owner, and an entry for the incident log. Use when the cause of a failed load or of wrong data has been found and people have to be told, or when asked for an incident report, a stakeholder update, a message to a source team or an incident log entry. Not for finding the cause.
 ---
 
 # Writing up a data incident
@@ -22,9 +22,10 @@ It starts from a finished diagnosis and does not repeat one:
   [data-incident-tracing](../DATA-INCIDENT-TRACING/SKILL.md);
 - any other failure: [error-diagnosis](../ERROR-DIAGNOSIS/SKILL.md).
 
-Take the cause, the evidence and the "still unproven" list from its report. If
-the cause is only suspected, go back to the diagnosis for it, but do not make
-consumers wait: what is affected can be established without knowing why. Draft
+Take the cause, the evidence, the impact and the "still unproven" list from its
+report. If the impact names exposed personal data, start with
+[that](#if-personal-data-was-exposed). If the cause is only suspected, go back to
+the diagnosis for it, but do not make consumers wait: what is affected can be established without knowing why. Draft
 their message from the impact alone and say that the cause is under
 investigation. A guessed cause that turns out wrong costs a second message and
 some trust.
@@ -33,11 +34,30 @@ A complete worked example, from the record to the log entry, is in
 [references/example.md](references/example.md). Read it before writing the first
 report in a project.
 
+## If personal data was exposed
+
+An exposure means that personal data reached people or places that should not have
+it. It comes before everything else in this skill, however small the data problem
+behind it is, because legal deadlines may already be running and a well-meant
+message can make it worse. Report it to the engineer first, with what was exposed,
+where, since when and who could read it, described by column names and counts.
+Ask them to bring in the project's privacy or security contact before any message
+is drafted. That contact decides who is told, what the messages may say and what
+goes into the log. Grade the incident High until they grade it. If the diagnosis
+does not say whether personal data was exposed, list that as not checked.
+
 ## What this skill changes
 
 By default, nothing. It reads the diagnosis, the code, the run history, the
 incident log and, with read-only queries, how fresh the affected tables are. The
 result is Markdown in the conversation.
+
+The affected tables are usually in production, and a `SELECT` there can still
+cost real money. The rule is the one in
+[data-incident-tracing](../DATA-INCIDENT-TRACING/SKILL.md#read-only-until-proven-otherwise):
+say which environment you are about to query, get confirmation before the first
+query, use a read-only connection, and filter on a time window, on the column the
+table is partitioned or clustered by if it has one.
 
 It never sends a message, also when a mail or chat tool is connected. A message
 to consumers is a commitment made in the engineer's name, and one to a source
@@ -61,8 +81,8 @@ happens to the people who use the data, not by how bad the error looked:
 
 | Severity | When |
 |---|---|
-| High | Wrong numbers are published, or a deadline that depends on the data (a financial close, a regulatory filing, a customer delivery) will be missed |
-| Medium | Outputs are stale or incomplete, and people can work with the previous state for now |
+| High | Wrong numbers are published, personal data was exposed, or a deadline that depends on the data (a financial close, a regulatory filing, a customer delivery) will be missed |
+| Medium | Outputs are stale, or incomplete in a way readers can see, and people can work with the previous state for now |
 | Low | It will be fixed before anyone uses the affected output |
 
 Wrong ranks above stale because nobody notices it. A dashboard that stopped on
@@ -70,40 +90,65 @@ Tuesday looks stopped. One that shows a tenth of the revenue gets copied into a
 slide.
 
 **What is affected, and since when.** Name the outputs people open, meaning
-tables, dashboards and extracts, not the task that failed. For each, say whether
-it is stale or wrong, and give the business date of the last good data. For a
-stale output, read that date from the output itself:
+tables, dashboards and extracts, not the task that failed. Give each one a state
+and the business dates it applies to:
+
+- **Stale**: nothing new arrived. It is good up to the last complete date.
+- **Incomplete**: some rows of a date are missing, because the load stopped
+  halfway or one of several sources did not arrive. If nothing on the report
+  shows that the day is partial, readers take it for a low number, so grade it
+  as wrong.
+- **Wrong**: the values themselves are not right.
+
+The newest date in the table does not answer this, because one row is enough to
+move it. For stale and incomplete outputs, count the recent dates per source or
+partition and compare them with earlier days:
 
 ```sql
 select
-    max(<business_date>) as data_as_of,
-    max(<loaded_at>)     as last_loaded
-from <schema>.<table>;
+    <business_date>,
+    <source>,
+    count(*)         as row_count,
+    max(<loaded_at>) as last_loaded
+from <schema>.<table>
+where <business_date> >= <a date well before the incident>
+group by <business_date>, <source>
+order by <business_date>, <source>;
 ```
 
-For a wrong output this query misleads: the bad rows are fresh, so it returns
-today's date. There the last good date is the one before the first bad load, and
-it comes from the diagnosis.
+The last good date is the last one on which every source is present with a usual
+number of rows. A source that stopped has no row at all for the later dates, so
+look for gaps and not only for low counts.
 
-The schedule and the run status do not answer the question either. A run that failed halfway
-may have refreshed some outputs and left others, and a report that joins the two
-is inconsistent even though each table is fine by itself. Check each output, and
-report such a mix as wrong rather than stale. To find the readers beyond the
-project's own code, use the places listed in
+For wrong outputs the counts look normal. Take the range from what the bad runs
+wrote, which depends on how the output is built. A load that replaces one date at
+a time spoils the dates it was run for. A table rebuilt in full on each run, such
+as dbt's `table` materialization, may be wrong for **every** date after a single
+bad run, and a merge that restates old keys is wrong wherever it touched them. So
+establish how the output is written, and which business dates the bad runs wrote,
+before calling any date good.
+
+The schedule and the run status do not answer the question either. A run that
+failed halfway may have refreshed some outputs and left others, and a report that
+joins the two is inconsistent even though each table is fine by itself. Check
+each output, and report such a mix as wrong rather than stale. To find the
+readers beyond the project's own code, use the places listed in
 [schema-evolution-planning](../SCHEMA-EVOLUTION-PLANNING/SKILL.md#first-find-the-readers).
 
 **What is not affected.** Without this line every reader has to assume the
 worst: they stop using data that is fine, or each writes to ask about their own
 report. Name the neighbouring outputs people will worry about, and the period up
 to which the affected ones are still good. Each needs a reason, such as "does
-not read the settlements table" or "loaded before the first bad file". What
-nobody has checked goes under "not checked yet", because a wrong all-clear does
-more harm than none.
+not read the settlements table" or "the bad runs wrote only 10 and 11 March".
+What nobody has checked goes under "not checked yet", here and in the message to
+the consumers, because a wrong all-clear does more harm than none.
 
 **The next step, with an owner and a time.** "We are working on it" gives the
-reader nothing to plan with. Write times with the time zone. A time for the fix
-comes from the engineer. If there is none, give the time of the next update
-instead of inventing an estimate.
+reader nothing to plan with. Write times with the time zone. Every time is a
+promise in the engineer's name, so it comes from the engineer. Until they have
+agreed to a time for the fix, write "not known yet" instead of an estimate.
+Propose a time for the next update, mark it as proposed, and ask them to confirm
+it.
 
 ## Seen before
 
@@ -157,9 +202,18 @@ Offer two, because they answer different questions:
   handles this case, plus the re-run or correction for the affected dates.
 - **The fix for the kind of failure** makes the next occurrence harmless or
   visible at once, whichever table it hits: a structural check before loading, a
-  control total, an agreement with the source on how changes are announced.
-  [data-quality-controls](../DATA-QUALITY-CONTROLS/SKILL.md) covers building such
-  checks.
+  comparison of each delivery with recent ones, an agreement with the source on
+  how changes are announced.
+  [data-quality-controls](../DATA-QUALITY-CONTROLS/SKILL.md) covers building the
+  structural check.
+
+Match the check to the weakness. A structural check sees a renamed or missing
+column and not a changed unit. A control total, where the source declares the row
+count or sum of a file and the load compares it with what it read, sees lost or
+cut-off rows, but when the source changes the unit, the declared sum changes with
+the rows and still matches. A changed unit shows only against something outside
+the file, such as the totals of recent days. Those have to be in the same unit as
+the new delivery, or the check starts by blocking correct files.
 
 For each, state what changes, what consumers will notice, what it does not
 solve, and the effort. Mark the effort as an estimate for the engineer to
@@ -194,7 +248,7 @@ and give each one a verdict:
 |---|---|
 | Already hit | The same symptom in its data now. It belongs in this incident, and the status has to be corrected |
 | Exposed | Has the weakness, and nothing would stop or report it |
-| Safe | The mechanism that protects it, by name: a check, a contract, a different way of loading |
+| Safe | The mechanism that protects it, by name, and why it would catch this weakness and not only a similar one |
 | Not checked | Why: no access, another team's repository |
 
 Look for "already hit" first. The incident came to light where the failure was
@@ -216,16 +270,20 @@ whoever made the mistake.
 ```text
 DRAFT - not sent
 To: <the consumers of the affected outputs>
-Subject: <output>: <stale since / wrong for> <dates>
+Subject: <output>: <stale since / incomplete for / wrong for> <dates>
 
 <What is wrong, in one sentence, in the terms the report uses.>
 
-Affected: <outputs and dates; stale or wrong>
+Affected: <outputs and dates; stale, incomplete or wrong>
 Not affected: <outputs and dates they can keep using>
+Not checked yet: <outputs they should not rely on until we confirm them>
 Until it is fixed: <the workaround, or "there is no workaround">
 Fix expected: <time and time zone, or "not known yet">
 Next update: <time and time zone>, whether or not it is fixed by then.
 ```
+
+Leave out the "Not checked yet" line only when nothing is on that list. A reader
+who does not find their report in the message assumes that it is fine.
 
 The time of the next update matters even more than the time of the fix, because
 it is the one promise the team can always keep, and it stops the questions in
@@ -306,7 +364,10 @@ cause was found; the entry records what to know next time.
 
 An entry that stays "open, fix proposed" misleads whoever finds it later. When
 the engineer reports the incident as fixed, check that the affected outputs are
-fresh and correct again, then propose the update: what was really done, the date
+complete and correct again, and go through the "not checked yet" list as well: an
+output nobody looked at can still be wrong while the log says resolved. If one
+cannot be checked, the entry stays open and names it with an owner. Then propose
+the update: what was really done, the date
 resolved, and where the fix for the kind of failure is tracked if it is not done
 yet. Draft the closing message to the consumers at the same time, including which
 published numbers changed.
@@ -322,12 +383,12 @@ A message that leaves the company also leaves out internal system names.
 
 ## What to report
 
-One Markdown document, in this order: status, cause in two or three sentences
-with a link to the diagnosis, seen before, what consumers can do today, the two
+One Markdown document, in this order: exposed personal data if there is any,
+status, cause in two or three sentences with a link to the diagnosis, seen before, what consumers can do today, the two
 fixes with the recommendation, the class check, the two drafts, and the proposed
 log entry. If the project uses a page or a template for incidents, use that
 instead.
 
-End with what the engineer has to decide: the severity, the fix and its time, who
-receives the drafts and in which order, and whether to write the log entry. List
+End with what the engineer has to decide: the severity, the fix and its time, the
+time of the next update, who receives the drafts and in which order, and whether to write the log entry. List
 separately what is still unproven or was not checked.
