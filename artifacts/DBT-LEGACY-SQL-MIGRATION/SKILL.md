@@ -509,11 +509,17 @@ models and nothing on the legacy side runs for it.
 
 ### Make outputs fail when read
 
-Renaming the table is the surest way: every reader fails, whatever path its
-access takes, and so does every view built over it. A revoked read grant is
-weaker. In SQL Server, a view or procedure with the same owner as the table keeps
-reading it, because ownership chaining skips the permission check on the table.
-A grant through another role, or to `public`, survives a revoke from one role.
+Renaming the table is the surest way: every query that names it fails, whatever
+path its access takes. In an engine that looks a view's tables up by name, such
+as SQL Server, every view built over it fails too. PostgreSQL is the exception.
+Its views point at the table itself and not at its name, so they keep returning
+data after the rename. There, find the dependent views first (`pg_depend` joined
+to `pg_rewrite`), including views built on those views, and rename them together
+with the table.
+
+A revoked read grant is weaker. In SQL Server, a view or procedure with the same
+owner as the table keeps reading it, because ownership chaining skips the
+permission check on the table. A grant through another role, or to `public`, survives a revoke from one role.
 Before relying on a revoke, list the views and procedures that reference the
 table (`sys.sql_expression_dependencies` in SQL Server, `DBA_DEPENDENCIES` in
 Oracle) and every role and user that can still read it.
