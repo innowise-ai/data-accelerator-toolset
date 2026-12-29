@@ -34,10 +34,15 @@ load today still has unique keys, no nulls and valid values, so it passes all of
 them. Two details decide whether a freshness check works:
 
 - **Measure the data, not the job.** A job that finished at 06:00 says nothing
-  about whether it loaded anything. Take the latest load timestamp the pipeline
-  writes on each row for "did the pipeline load", and the latest business event
-  time for "did the source send anything new". They fail for different reasons: the
-  first means the pipeline is stuck, the second that the source stopped.
+  about whether it loaded anything. Take the latest business event time for "did
+  the source send anything new", and the latest load timestamp the pipeline writes
+  on each row for "did anything load". A stale event time under a fresh load
+  timestamp says the source stopped. A stale load timestamp does not say which
+  side failed: it is written on rows, so a loader that runs on time and loads
+  nothing because the source sent nothing leaves it as stale as a stuck loader
+  does. Tell the two apart from the job's run record, or a batch log that records
+  each run with its row count, zero included, and route the alert to the
+  pipeline team or the source owner accordingly.
 - **Run it on its own schedule.** A freshness step inside the load job does not run
   when the job does not run, so a stuck scheduler produces no failure and no alert.
   Run freshness from a separate schedule or monitor, so that silence is what it
@@ -83,17 +88,20 @@ nobody would do anything, remove the check or widen its threshold until a firing
 means something.
 
 Many checks want both outcomes at different sizes, a warning band and a blocking
-band: a row count 20% under the baseline warns, 60% under blocks. dbt tests,
+band: a row count 20% under or 25% over the baseline warns, 60% under or 80% over
+blocks. dbt tests,
 Great Expectations and Soda all support this; see
 [check-tools.md](check-tools.md) and [dbt.md](dbt.md).
 
 A block has to leave the pipeline in a known state: published data unchanged,
 nothing downstream run, and the failure recorded against the batch so that a rerun
 after the fix is the same batch (see
-[idempotent-write-design](../../IDEMPOTENT-WRITE-DESIGN/SKILL.md)). Record whether
-each check warns or blocks in the rule configuration, with the reason, next to its
-threshold. "Why does this block?" is the question asked during the incident, by
-someone who was not in the meeting that decided it.
+[idempotent-write-design](../../IDEMPOTENT-WRITE-DESIGN/SKILL.md)). A check that
+runs after the table is written cannot keep the published data unchanged on its
+own; in dbt that takes a publish step, described in [dbt.md](dbt.md#table-checks).
+Record whether each check warns or blocks in the rule configuration, with the
+reason, next to its threshold. "Why does this block?" is the question asked
+during the incident, by someone who was not in the meeting that decided it.
 
 ## A failure goes to an owner, with its rows
 
@@ -158,9 +166,20 @@ with history instead:
   it.
 - **Leave failed and blocked loads out of the history.** Otherwise one bad load
   becomes part of what normal looks like.
+- **Let the owner accept a new level.** Leaving blocked loads out has a cost: a
+  real and lasting change, such as a source that now sends a third of its former
+  volume for good, blocks the first load, the median never sees the new level,
+  and every load after it blocks too. Give the check's owner a way to accept a
+  blocked load as valid: mark it accepted in the results table with who accepted
+  it and why, and start the baseline again from that date, on the wide fixed
+  bounds described below until enough periods have passed.
 - **Express the threshold as a ratio of the baseline**, with the warning and
   blocking bands from above, so one rule fits a table with a thousand rows a day
   and one with a billion.
+- **Bound both sides.** A partial load falls under the baseline and a duplicated
+  load rises above it, to about twice the usual count. A check with only a lower
+  bound passes a file ingested twice, and if the second copy got new surrogate
+  keys, the uniqueness checks pass as well.
 
 A baseline needs history. Start a new table, or one just backfilled, with wide
 fixed bounds that only warn, and switch to the baseline once there are enough
