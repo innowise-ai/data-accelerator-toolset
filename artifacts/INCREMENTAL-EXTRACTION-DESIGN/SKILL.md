@@ -37,8 +37,12 @@ The work product is extraction code and its state handling in the repository.
 Against the source and the landing zone, everything this skill needs is a read:
 the source's schema, triggers and defaults, counts over a closed window, the
 landed rows and the stored watermarks. Run those freely on the connection the
-user gives you, keeping each query bounded to a window so it does not scan a
-production table end to end.
+user gives you, keeping each query bounded to a window or a key range so it does
+not scan a production table end to end. The one exception is the key-and-hash
+comparison under [Prove it, do not assume it](#a-watermark-you-can-trust),
+which reads every key on purpose, because a window would hide the very writes
+it looks for. It is not a free read: run it on a replica, or by key range at a
+quiet hour, and only with the source owners' agreement.
 
 Anything that changes the source is a proposal for its owners, never a step to
 run: a trigger that maintains `updated_at`, an index for the extraction query,
@@ -61,7 +65,9 @@ itself: whatever went wrong yesterday, today's copy is complete. Small tables,
 dimension and reference tables, and anything with a few million rows that the
 source can serve in minutes usually stay here. Landing each snapshot as its own
 dated batch keeps history, and comparing two consecutive snapshots by key gives
-inserts, updates and deletes without any source support.
+inserts, updates and deletes without any source support. Compare only
+snapshots proven complete: one that ended early makes every row it missed look
+deleted, so check its row count against the source before comparing.
 
 **Incremental by watermark** is for tables whose full read costs too much for
 how often the data is needed: large fact and event tables, or a source that
@@ -88,18 +94,28 @@ reaches it and the table has to be re-read in full.
 
 A watermark is a column whose value moves forward with every change, plus a
 stored position in it. `WHERE updated_at > :last` is the usual shape, and it is
-correct only if four things hold. Check each one on the real source before
+correct only if five things hold. Check each one on the real source before
 writing the job.
 
-**Every write path sets it.** A trigger or a server-side default that sets the
-column on every update is reliable. A value the application sets is only as
-reliable as every writer: a bulk fix, an admin script or a second service that
-updates the table without touching the column produces changes the extraction
-never sees. Read the triggers and column defaults, and ask the owners who else
-writes the table. MySQL's `ON UPDATE CURRENT_TIMESTAMP` fires only when some
-other column's value actually changes, and a statement that sets the column
-itself writes whatever value it gives. A soft delete must move the watermark
-too, or it is invisible.
+**Every write path sets it.** A trigger, MySQL's `ON UPDATE` clause, or a column
+the engine maintains itself, such as SQL Server's `rowversion`, sets the value
+on every update and is reliable. A plain column default (`DEFAULT now()`) is
+not: it fills the column only when a row is inserted without a value, so it
+covers inserts and says nothing about updates. A value the application sets is
+only as reliable as every writer: a bulk fix, an admin script or a second
+service that updates the table without touching the column produces changes
+the extraction never sees. Read the triggers and column defaults, and ask the
+owners who else writes the table. MySQL's `ON UPDATE CURRENT_TIMESTAMP` fires
+only when some other column's value actually changes, and a statement that
+sets the column itself writes whatever value it gives. A soft delete must move
+the watermark too, or it is invisible.
+
+**It is never NULL, or NULL rows have their own path.** A range predicate is
+never true for NULL. In a source that fills `updated_at` only on the first
+edit, a new row is not extracted until someone changes it, and every run stays
+green. Count the rows where the column is NULL. When the count is not zero,
+extract by `COALESCE(updated_at, created_at)`, which needs an index on that
+expression to stay cheap, or read inserts separately by `created_at` or by key.
 
 **It is in commit order, or the job stops short of now.** Most timestamps are
 taken when a statement or transaction starts, but the row becomes visible when
@@ -113,8 +129,14 @@ the longest write transaction, and re-read an overlap below the stored position
 `MIN_ACTIVE_ROWVERSION()` is the lowest value still held by an open
 transaction, so reading below it never skips an uncommitted row.
 
-Log positions (a PostgreSQL LSN, a MySQL binlog position, an Oracle SCN) are
-assigned in commit order, which is why CDC has no late-commit gap. Oracle's
+Change data capture has no late-commit gap for a different reason: it delivers
+whole transactions in commit order. A single change inside the log still has
+its own position, separate from its transaction's commit (Oracle's `SCN` beside
+`COMMIT_SCN`, a PostgreSQL change's LSN beside the commit's LSN), and those
+follow the order of the writes, not of the commits. T1 writes at 100, T2
+writes at 110 and commits at 120, T1 commits at 130: a consumer that stored 110
+and skips everything at or below it drops T1's row. Resume from the last commit
+position processed, never from a change's own position. Oracle's
 `ORA_ROWSCN` exposes the commit SCN to a query, but by default per data block
 rather than per row, as an upper bound for every row in the block. It errs
 toward reading too much, which an idempotent load absorbs, rather than too
@@ -151,7 +173,24 @@ not control.
 
 The stored position is the value from the last row actually extracted, with its
 tie-breaker, never the run's start time or the upper bound. A run that read up
-to 09:58 because nothing changed after it must not record 10:00.
+to 09:58 because nothing changed after it must not record 10:00. "Last" needs
+an order: read in `(updated_at, id)` order and store the greater of the old
+position and the last row read, because the overlap below starts under the old
+position and the row that set it may since have been updated or deleted. A run
+that returned no rows keeps the old position; a job that stores `max()` of an
+empty result writes NULL, and every later run matches nothing. A missing
+position fails the run rather than defaulting to the beginning or to now.
+
+The hand-over from the initial full load is the one exception to "never the
+run's start time". A full load paged by key runs for hours, and a row it read
+in the first minutes can change while it reads the rest. The highest
+`updated_at` it extracted is then past that change, so a position taken from
+its rows skips it. Set the first incremental position to the time the initial
+load started, on the source's clock, minus the commit lag; the first
+incremental runs then re-read everything changed during the load, which the
+idempotent load absorbs. A load read from one consistent snapshot (a single
+`REPEATABLE READ` transaction, or an export taken at a known log position)
+gives an exact starting point instead.
 
 Order matters more than storage. Land the batch durably first, then advance the
 position. If the job crashes between the two, the next run reads the same rows
@@ -161,16 +200,21 @@ both in one transaction, or deriving the position from the landed batch's own
 metadata, removes the gap entirely.
 
 Keep the positions as an append-only history per source table (run id, window
-read, position reached, rows landed), not one overwritten value. It answers
-"which run loaded this", lets a replay start from a known point, and shows a
-stalled position as a flat line instead of nothing. Never take the position
-from the target, `max(updated_at)` of the table being loaded:
+read, position started from and reached, rows landed), not one overwritten
+value. It answers "which run loaded this", lets a replay start from a known
+point, and shows a stalled position as a flat line instead of nothing. Never
+take the position from the target, `max(updated_at)` of the table being loaded:
 [idempotent-write-design](../IDEMPOTENT-WRITE-DESIGN/SKILL.md#a-watermark-read-from-the-target-is-not-a-parameter)
 explains why a retry then skips what a failed run did not finish.
 
 A scheduler's interval (Airflow's `data_interval_start` and `data_interval_end`)
 is an alternative to stored state: each run reads a fixed window, so a re-run
-reads the same window and a backfill is a range of runs. It suits sources whose
+reads the same window and a backfill is a range of runs. On Airflow 3 a cron
+`schedule` gives a zero-width interval by default (`create_cron_data_intervals
+= False`), so `start <= updated_at < end` returns no rows on every run and
+every run succeeds; set `CronDataIntervalTimetable` on the DAG or turn that
+setting on, as [airflow-dag-testing](../AIRFLOW-DAG-TESTING/SKILL.md) explains.
+A fixed interval suits sources whose
 lateness is bounded. A state-driven position suits sources where runs are
 skipped or the volume per interval varies widely. Either way, record the window
 each run actually read.
@@ -187,21 +231,30 @@ SELECT id, updated_at, status, amount
 FROM orders
 WHERE updated_at >= :last_position - INTERVAL '2 hours'
   AND updated_at <  :upper_bound      -- now minus the commit lag
+ORDER BY updated_at, id
 ```
 
 The overlap re-reads rows the previous run already landed. That is safe only
 when the load is idempotent: raw batches land as their own units, and the next
 layer keeps one version per key, choosing the latest by the source's version or
-watermark column, never by load time, so a re-read older version does not
-overwrite a newer one. With an append-only load and no deduplication, every
-overlap duplicates rows.
+watermark column, never by load time alone, so a re-read older version does not
+overwrite a newer one. Extraction time is the tie-breaker when two versions
+share a watermark value, which second precision makes common, as
+[medallion-layer-boundaries](../MEDALLION-LAYER-BOUNDARIES/SKILL.md) orders it.
+With an append-only load and no deduplication, every overlap duplicates rows.
 
 **Size it from measured lateness, not from a round number.** Every landed row
-carries the time it was extracted (see
-[medallion-layer-boundaries](../MEDALLION-LAYER-BOUNDARIES/SKILL.md)). For each
-key's first landed version, `extracted_at - updated_at` is how late it arrived.
-Take the high percentiles over a few weeks, including month-end and any
-reprocessing, and set the overlap above the maximum with margin. The cost is
+carries its run id (see
+[medallion-layer-boundaries](../MEDALLION-LAYER-BOUNDARIES/SKILL.md)), and the
+position history kept per source table records the position each run started
+from. For each
+version of a row, a (key, watermark value) pair, find the run that first landed
+it, and measure how far its watermark was below the position stored when that
+run started: that distance is the overlap it needed. A version at or above the
+stored position needed none, however long it waited for the next run. Leave out
+the initial load and backfills, whose rows are old by design. Take the high
+percentiles over a few weeks, including month-end and any reprocessing, and set
+the overlap above the maximum with margin. The cost is
 re-reading the overlap on every run, so a three-day overlap on an hourly job
 reads each row seventy-two times; when the lateness is that long, a daily run
 with a wide overlap plus an hourly run with a narrow one is usually cheaper.
@@ -224,10 +277,15 @@ deletes, there are three ways, in order of cost to the source:
   (a narrow, cheap read) and mark target rows whose key is gone. Compare only
   target rows that were extracted before the key list was read. A row inserted
   and extracted between the two reads is missing from the key list, and a
-  naive anti-join marks it deleted. Mark the row deleted with the time of
-  detection rather than removing it, so a key that reappears later (a
-  re-insert, or a reconciliation that ran on incomplete input) can be told
-  apart and restored. The cadence is how stale deletes may be.
+  naive anti-join marks it deleted. Before marking anything, prove the key list
+  is complete: the read ended on its own end signal and its count matches a
+  count of the source taken the same way. A key read that stopped at 60% of the
+  keys would otherwise mark the other 40% deleted. Stop for a person when the
+  share of keys newly marked deleted in one run passes a threshold set from the
+  usual delete rate. Mark the row deleted with the time of detection rather than
+  removing it, so a key that reappears later (a re-insert, or a reconciliation
+  that slipped through on incomplete input) can be told apart and restored. The
+  cadence is how stale deletes may be.
 - **Change data capture**, which carries every delete as an event.
 
 A source that truncates and reloads a table, or rebuilds it under the same
@@ -251,13 +309,30 @@ downstream can bring those rows back.
 
 Selecting columns is not transforming. List them rather than reading `*`, so a
 new source column enters the pipeline on purpose instead of changing the load's
-shape without review.
+shape without review, as
+[postgres-source-extraction](../POSTGRES-SOURCE-EXTRACTION/SKILL.md) also
+does. The list has a cost: a column left off it never reaches raw, so raw
+cannot replay it. Compare the list with the source's columns on every run and
+alert on a difference, so a new column is a decision rather than a silent
+drop, and know that adding a column later needs a re-read of the rows that
+already landed without it.
 
-Make each raw batch replaceable as a unit: write it under a path or partition
-keyed by the run and window, to a temporary name first, and make it visible
-only when complete (a rename, a commit, a marker file). A failed run then
-leaves either nothing or a whole batch, and a re-run of the same window
-overwrites its own batch instead of adding a second copy.
+Make each raw batch replaceable as a unit until it completes. Write it under a
+path or partition keyed by the source table and window, with the run id as a
+column, to a temporary name first, and make it visible only when complete. A
+rename does that only where the file system makes it atomic (HDFS, a local
+disk). On object storage such as S3 a directory rename is a copy that can fail
+halfway and that readers can see in progress, so publish with a table-format
+commit (Delta Lake, Iceberg) or a marker file written last that readers check.
+A failed run then leaves either nothing or a whole batch, and a re-run of a
+window whose batch never completed replaces the partial one.
+
+A completed batch is never overwritten. A re-read of the same window returns
+the source's versions as they are now, not as they were then: a row stamped
+10:05 and updated again at 12:00 has left the 10:00-11:00 window, so
+overwriting that batch would delete the only copy of its 10:05 version. Land a
+re-read of a completed window as a new batch beside the first, and let the next
+layer deduplicate.
 
 ## APIs
 
@@ -283,13 +358,22 @@ the same upper bound.
 
 Many search endpoints stop at a fixed number of results per query whatever the
 paging. A window that matches more is silently truncated. Split the window
-until each query returns fewer than the cap.
+until each query returns fewer than the cap. Splitting by time has a floor: a
+bulk edit that stamped 5,000 records with the same second still fills a
+1,000-result cap in a one-second window. When the smallest window still reaches
+the cap, split by a second filter (an id range, a status), or fail the run and
+use the API's export or bulk endpoint. A query that returned exactly the cap is
+never treated as complete.
 
 ### Rate limits and transient errors
 
 Retry on 429, 408 and 5xx responses, and on connection errors for requests that
-are safe to repeat (GET, or a write carrying an idempotency key). Do not retry
-other 4xx responses; they will fail the same way and burn the quota.
+are safe to repeat (GET, or a write carrying an idempotency key). Two other
+4xx responses can succeed later. A 403 that carries rate-limit headers or a
+rate-limit error in its body is a throttle (GitHub, for one, answers an
+exceeded rate limit with 403 or 429); treat it as a 429. A 401 from an access
+token that expired mid-run gets one token refresh and one retry. Do not retry
+the rest; they will fail the same way and burn the quota.
 
 When the response has a `Retry-After` header, wait what it says; it is either
 a number of seconds or an HTTP date. Otherwise back off exponentially with
@@ -299,20 +383,27 @@ API sees the same spike again at each step. Cap the attempts and the total
 wait, then fail the run loudly; a job that retries forever looks the same as
 one that is working.
 
-The quota belongs to the credential, not to the worker. Parallel workers with
-their own backoff still exceed it together, so share one limiter between them,
-and slow down before the limit when the API reports the remaining quota in a
-header.
+The quota never belongs to the worker. Depending on the API it is counted per
+credential, per user, per app, or for the whole account, where every
+integration installed on it draws from one daily limit. Parallel workers with
+their own backoff still exceed it together, so share one limiter between them
+whose scope matches what the API documents; when the quota is shared with other
+integrations, leave them headroom. Slow down before the limit when the API
+reports the remaining quota in a header.
 
 ### Checkpoints mid-stream
 
 A long pull that fails after an hour should not start again from the
-beginning. After each page or batch is durably landed, record the window and
-the cursor reached; on restart, resume from there. The same order as for the
-watermark applies: land, then checkpoint, so a crash between the two repeats
-one page rather than losing it. Some cursors expire after minutes or are tied
-to a session; when a resumed cursor is rejected, restart the current window
-from its beginning, which the idempotent landing absorbs.
+beginning. Stage each page durably under the window's unpublished batch, then
+record the window and the cursor reached. Staged pages are kept across
+restarts, and a restart resumes from the cursor into the same staged batch, so
+the pages already read are still there when it finishes. The same order as for
+the watermark applies: stage, then checkpoint, so a crash between the two
+repeats one page rather than losing it. The batch is published, and the
+watermark advanced, only when every page is present and the pull ended on the
+API's end signal. Some cursors expire after minutes or are tied to a session;
+when a resumed cursor is rejected, discard the window's staged pages and
+restart it from its beginning.
 
 ### Is the pull complete?
 
@@ -342,18 +433,26 @@ Record each loaded file with its size and ETag or checksum, and load what is
 new or changed. Wait until a file is complete before reading it: a marker file,
 a rename into the read location, or a size that has stopped changing. Databricks
 Auto Loader and Snowflake `COPY INTO` keep this record themselves (Snowflake
-keeps its load metadata for 64 days); a hand-written job has to.
+keeps its load metadata for 64 days); a hand-written job has to. Auto Loader
+does not load changed files by default: with `cloudFiles.allowOverwrites` at
+its default of `false` each file is processed exactly once, so a corrected file
+uploaded under the same name is silently ignored. Turning it on re-reads the
+file, and the rows from its earlier version are still in the target, so the
+next layer has to replace them rather than add to them.
 
 ## Managed EL or your own code
 
 Managed tools (Fivetran, Airbyte, and code-first libraries such as dlt or
 Singer taps) bring maintained connectors, stored state, retries and schema drift
 handling. For a common database or SaaS source, that is months of connector
-work you do not write or maintain. Write your own when no maintained connector
-exists or it lacks the objects you need, when the extraction's load on the
-source has to be controlled precisely, when data may not pass through a
-third-party service, or when volume-based pricing at your volume costs more
-than the code.
+work you do not write or maintain. They come in two kinds: hosted services
+(Fivetran, Airbyte Cloud) and tools or libraries you run yourself (Airbyte's
+open-source platform, dlt, Singer taps). Write your own when no maintained
+connector exists or it lacks the objects you need, or when the extraction's
+load on the source has to be controlled precisely. Two more reasons, that data
+may not pass through a third-party service or that volume-based pricing at
+your volume costs more than the code, rule out a hosted service only; a
+self-hosted tool or library running inside your network answers both.
 
 A managed tool does not remove the questions above, it answers them its own
 way. Before relying on one for a source, find out:
@@ -376,6 +475,7 @@ way. Before relying on one for a source, find out:
 |---|---|
 | Incremental where a full snapshot would be cheap | State and deletes to manage, with nothing gained |
 | Watermark column set by the application, unchecked | Writes from other paths are never extracted |
+| Watermark NULL until a row's first update | New rows are not extracted until someone edits them |
 | Upper bound at the current time, no overlap | Rows committed late are skipped for good |
 | Position set to the run's clock time or the upper bound | Same as above, and skips rows on a lagging replica |
 | Position stored before the batch is landed | A crash loses the batch permanently |
@@ -383,6 +483,8 @@ way. Before relying on one for a source, find out:
 | Overlap with an append-only load and no deduplication | Every overlap duplicates rows |
 | Deduplication that keeps the last row loaded, not the latest version | A re-read older version overwrites a newer one |
 | No delete handling, and the target must reflect deletes | Deleted rows live on in the warehouse |
+| Key reconciliation without a completeness check | A key read that ended early marks live rows deleted |
+| A re-read of a completed window overwrites its raw batch | Versions changed since are lost from raw for good |
 | Filters, casts or deduplication during extraction | A fix downstream needs a full re-pull of the source |
 | Offset paging over data that changes | Rows read twice or never |
 | Retries without jitter, or per-worker limiters | Retries arrive in synchronised spikes and exceed the shared quota |
@@ -390,14 +492,23 @@ way. Before relying on one for a source, find out:
 
 ## Verify before calling it done
 
-- **Run the same window twice.** The raw layer holds the same batch once, not
-  twice, and the deduplicated layer is unchanged by the second run.
+- **Run the same window twice against a frozen source** (a copy, or a window
+  nothing writes to any more, as
+  [idempotent-write-design](../IDEMPOTENT-WRITE-DESIGN/SKILL.md) describes).
+  A re-run of a batch that never completed replaces it; a re-read of a
+  completed window lands as a second batch; either way the deduplicated layer
+  is unchanged by the second run.
 - **Kill a run mid-way and resume it.** The result equals an uninterrupted run:
   no missing pages, and repeated ones absorbed.
 - **Compare with the source.** The key-and-hash comparison from
   [A watermark you can trust](#a-watermark-you-can-trust) finds no key or version the runs
-  missed, and the row count of one closed window equals the source's count for
-  the same predicate.
+  missed. A row count works only where rows are not updated: for an
+  insert-only table, the raw rows of one closed window, without the overlap's
+  repeats, equal the source's count for the same predicate. For a table whose
+  rows are updated, a later count of the same window is lower, because updated
+  rows have moved out of it; record the source's count at extraction time, in
+  the same transaction or snapshot as the read, or rely on the key-and-hash
+  comparison.
 - **Make a late change and a delete in a test source.** The late change (a row
   whose watermark value is older than the stored position, within the overlap)
   is picked up by the next run, and the delete is reflected by the chosen

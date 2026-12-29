@@ -794,7 +794,7 @@
       "topics": ["ingestion", "data-quality"],
       "scope": "project",
       "requires": {
-        "access": ["Read access to the source (database, API or file location) and to the raw landing tables, to compare a closed window's keys and counts"]
+        "access": ["Read access to the source (database, API or file location), preferably a replica, and to the raw landing tables, to compare a closed window's counts, and the source's keys and row hashes, with what landed"]
       },
       "presentation": {
         "name": "Extract incrementally from any source without missing late or deleted rows",

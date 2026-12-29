@@ -572,10 +572,12 @@ that explains why each one matters. Two statements were corrected rather than
 carried over. Upstream offers a monotonic sequence as a trustworthy alternative
 to `updated_at`; sequence values are allocated at insert and can commit out of
 order, so the artifact gives them the same commit lag and overlap as a
-timestamp, and names log positions as the commit-ordered option. Upstream's
-overlap example reads every column with a fixed three-day overlap; the artifact
-lists columns and sizes the overlap from measured lateness. Upstream's CDC
-pattern was not carried over; change data capture is named as an option only.
+timestamp, and names change data capture, which delivers whole transactions in
+commit order and resumes from a commit position, as the commit-ordered option.
+Upstream's overlap example reads every column with a fixed three-day overlap;
+the artifact lists columns and sizes the overlap from measured lateness.
+Upstream's CDC pattern was not carried over; change data capture is named as
+an option only.
 Content was added that upstream does not contain, including the full snapshot
 as the default and the snapshot comparison, SQL Server Change Tracking and its
 minimum valid version, MySQL's ON UPDATE CURRENT_TIMESTAMP rules, SQL Server
