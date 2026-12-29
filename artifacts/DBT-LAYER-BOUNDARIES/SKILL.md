@@ -8,8 +8,11 @@ description: dbt project layering, sources, tests, contracts, and incremental mo
 Layout, layering, and the four features that carry most of the value: sources,
 tests, contracts, and incremental models.
 
-The YAML below is written for dbt Core 1.8 and later, which puts data tests under
-`data_tests:`. Older versions read only `tests:`; see [Tests](#tests).
+The YAML below is written for dbt Core 1.8 through 1.x, which puts data tests
+under `data_tests:`. Older versions read only `tests:`; see [Tests](#tests).
+dbt v2 rejects two of the examples as written: it requires generic test arguments
+nested under `arguments:`, and a source table's `freshness` and `loaded_at_field`
+under that table's `config:`.
 
 ## Layers
 
@@ -145,10 +148,14 @@ documentation names `data_tests:` as the key going forward: write it in new YAML
 and write `tests:` only for a project pinned below 1.8. One property cannot carry
 both keys; dbt fails the parse.
 
-From 1.10, dbt also warns that test arguments such as `to:`, `field:` and `values:`
-belong nested under an `arguments:` property. The example keeps them flat because
-1.8 and 1.9 reject `arguments:`; a project on 1.10 or later can nest them and clear
-the warning.
+From 1.10.8, dbt also warns that test arguments such as `to:`, `field:` and
+`values:` belong nested under an `arguments:` property, and dbt v2 fails the parse
+when they are not. The example keeps them flat because nesting breaks earlier
+versions: up to 1.10.4, dbt passes `arguments` to the test macro as an unknown
+keyword, and 1.10.5 to 1.10.7 read it only with the
+`require_generic_test_arguments_property` flag set to `true`, which is also what
+turns the warning on. On 1.10.8 or later, nest them to clear the warning; on v2,
+nest them because the flat form does not parse.
 
 - `unique` + `not_null` on every grain key. If the grain is composite, test a
   surrogate key or use `dbt_utils.unique_combination_of_columns` - `unique` on each
