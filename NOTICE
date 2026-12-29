@@ -744,3 +744,52 @@ Upstream licence text, reproduced in full as published:
        WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
        See the License for the specific language governing permissions and
        limitations under the License.
+
+
+-------------------------------------------------------------------------------
+DataWithBaraa/claude-code-data-engineering-skills
+-------------------------------------------------------------------------------
+
+Upstream:  https://github.com/DataWithBaraa/claude-code-data-engineering-skills (commit c44e0bdedb4527177d17add188a3b9dcead1844f)
+Licence:   MIT
+Copyright: Copyright (c) 2026 Data With Baraa
+
+DATA-INCIDENT-REPORT: the parts of an incident record were taken from upstream's
+step list and its example page: status, "seen before", workaround, two solutions
+with a recommendation, the check of other tables, the two message drafts and the
+log entry with its fields. The diagnosis steps were left out, because other
+artifacts in this catalog cover them. The text was rewritten as prose that
+explains why each part matters, the output is Markdown instead of an HTML page,
+and the assumptions about one project's log path, run records and quarantine were
+removed. Added: a severity scale, wrong as opposed to stale outputs, verdicts for
+the class check, a time for the next update, the order in which the drafts are
+sent, closing the log entry, and a new worked example. The upstream example page
+and its fonts were not copied.
+
+Artifacts derived from this source:
+
+  DATA-INCIDENT-REPORT <- skills/incident
+
+Upstream licence text, reproduced in full:
+
+    MIT License
+
+    Copyright (c) 2026 Data With Baraa
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.

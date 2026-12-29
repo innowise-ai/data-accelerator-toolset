@@ -205,6 +205,32 @@
       }
     },
     {
+      "id": "DATA-INCIDENT-REPORT",
+      "version": "0.1.0",
+      "source_path": "artifacts/DATA-INCIDENT-REPORT",
+      "applies_to": {},
+      "strength": "on-demand",
+      "topics": ["debugging", "writing"],
+      "scope": "project",
+      "requires": {
+        "access": [
+          "Read access to the affected tables or their run history, to confirm since when each output is stale or wrong",
+          "Read access to the project's incident log, when it is kept outside the repository"
+        ]
+      },
+      "presentation": {
+        "name": "Write up a data incident once its cause is known",
+        "summary": "Turns a finished diagnosis into an incident record, draft messages to the data's consumers and to the source owner, and an incident log entry.",
+        "benefits": [
+          "States severity, what is stale or wrong, what is not affected, and when the next update comes",
+          "Looks for earlier incidents of the same kind before proposing a fix",
+          "Separates what consumers can do today from a local fix and one that removes the kind of failure",
+          "Checks which other tables share the weakness, and says why the safe ones are safe",
+          "Drafts the messages without sending them, and writes the log entry only after a yes"
+        ]
+      }
+    },
+    {
       "id": "DATA-INCIDENT-TRACING",
       "version": "0.1.2",
       "source_path": "artifacts/DATA-INCIDENT-TRACING",
