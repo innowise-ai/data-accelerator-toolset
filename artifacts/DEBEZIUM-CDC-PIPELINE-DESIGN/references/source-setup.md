@@ -228,8 +228,11 @@ SELECT name, log_reuse_wait_desc FROM sys.databases;  -- REPLICATION = log held 
   `ALTER TABLE` and the new capture instance are captured by the old one and
   have no field for the new column, so the values written in that interval are
   missing from the target, with no error. Where that matters, use the offline
-  procedure, which stops writes to the table for the change; otherwise follow an
-  online change with an incremental snapshot of the table.
+  procedure, which stops writes to the table for the change. Otherwise, once the
+  connector reads from the new capture instance, increment the epoch and take an
+  incremental snapshot of the table in it, as described under "Snapshot, then
+  stream" in SKILL.md. In the old epoch the snapshot rows have phase `0` and
+  lose to the changes streamed during the gap, so the new column stays null.
 - **The log cannot truncate past what CDC has not read.** If Agent or the
   capture job stops, the transaction log grows (`log_reuse_wait_desc` shows
   `REPLICATION`) until the disk or its size limit is reached.

@@ -386,9 +386,12 @@ WHERE src_order < :new_epoch_lowest_order AND NOT is_deleted;
 ```
 
 Loading the repeated snapshot into an empty target and swapping it in does the
-same. An initial snapshot that Debezium restarted by itself is the case nobody
-schedules: if the connector restarted during it, compare the key sets once it
-has finished (see [Prove it](#prove-it)).
+same. Two snapshots are not scheduled by anyone. An initial snapshot that
+Debezium restarted by itself: if the connector restarted during it, compare the
+key sets once it has finished (see [Prove it](#prove-it)). And a snapshot that
+`snapshot.mode=when_needed` starts after a gap in the log: it lands in the old
+epoch, and a key comparison does not catch the changes it loses, so keep that
+mode off (see [Operational traps](#operational-traps)).
 
 The default initial snapshot (`snapshot.mode=initial`) reads each table in one
 pass, and on a large table that pass is the problem:
@@ -457,10 +460,17 @@ incremental snapshot of that table.
   failover is the epoch increment above.
 - **Retention shorter than an outage.** A MySQL binlog purged, or a SQL Server
   change table cleaned up, before the connector reads it leaves a gap the
-  connector cannot fill. It stops or takes a new snapshot, depending on
-  configuration; apply that snapshot in a new epoch, as described under
-  snapshots. Retention has to outlast the longest outage you are willing to
-  recover from without one.
+  connector cannot fill. The MySQL connector stops with an error that asks for
+  a new snapshot; increment the epoch, then take it, as described under
+  snapshots. Do not set `snapshot.mode=when_needed` with this design: it starts
+  that snapshot by itself when the stored position is no longer on the server,
+  nobody increments the epoch, and its rows land at phase `0` of the old epoch,
+  where every earlier streamed change outranks them. The updates made during the
+  gap then never reach the target, with no error, and a key comparison does not
+  show it. If the connector must recover by itself, the landing step has to
+  increment the epoch whenever `op = r` rows arrive that nobody requested.
+  Retention has to outlast the longest outage you are willing to recover from
+  without a snapshot.
 - **The schema history topic.** The MySQL and SQL Server connectors keep the
   DDL history of the source in a Kafka topic. It needs a single partition,
   unlimited retention and no compaction, and it belongs to one connector. If it
