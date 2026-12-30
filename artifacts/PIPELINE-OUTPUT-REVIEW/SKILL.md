@@ -14,7 +14,10 @@ This is the review of the data itself, after a change or a run.
 [dbt-model-testing](../DBT-MODEL-TESTING/SKILL.md) covers assertions declared ahead
 of time in the project, and
 [data-quality-controls](../DATA-QUALITY-CONTROLS/SKILL.md) the checks built to run
-on every load; this covers looking at what came out, once.
+on every load; this covers looking at what came out, once. Watching every run
+afterwards, with SLAs, stored run metrics and alerts, is
+[pipeline-observability-design](../PIPELINE-OBSERVABILITY-DESIGN/SKILL.md): this
+review is a judgement made once, that is the monitoring that keeps making it.
 
 ## Check that the run read current data
 
