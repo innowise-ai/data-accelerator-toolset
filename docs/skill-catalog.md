@@ -5,8 +5,8 @@ Human-readable index of every artifact in this catalog, generated from
 Regenerate this file whenever artifacts are added, removed or re-described in
 the index — it is a rendering of `index.json`, not a second source of truth.
 
-91 artifacts today: 45 data-engineering specific (dbt, Snowflake, Spark, Databricks, Airflow, connectors that feed pipelines,
-PostgreSQL extraction, idempotent writes, backfills, schema changes, data contracts, Cortex agent regression checks, Python pipeline code, sensitive data handling, stack-agnostic pipeline quality and monitoring, lakehouse
+95 artifacts today: 49 data-engineering specific (dbt, Snowflake, Spark, Databricks, Airflow, connectors that feed pipelines,
+profiling of new sources, incremental extraction from any source, PostgreSQL extraction, change data capture, idempotent writes, backfills, schema changes, data contracts, unused table retirement, Cortex agent regression checks, Python pipeline code, sensitive data handling, stack-agnostic pipeline quality and monitoring, lakehouse
 layering, job orchestration, streaming queries and metric definitions), 8 for Power BI, 8 for Tableau,
 5 for containers, local environments and Kubernetes, 2 for infrastructure as code, 1 for database administration, and 22
 general skills, three of them for Go modules and the rest for any stack. All are `on-demand` except
@@ -23,7 +23,7 @@ An artifact is only installed into a project if `accelerator-setup`'s
 questionnaire and scan match it — this list is the full menu, not what any
 one project gets.
 
-## Data engineering (44)
+## Data engineering (49)
 
 | Skill | Applies to | Topic(s) | What it does |
 |---|---|---|---|
@@ -49,9 +49,11 @@ one project gets.
 | **Refactor a dbt model and prove output is unchanged** (`DBT-MODEL-REFACTORING`) | dbt | refactoring | Restructures a dbt model while proving its output did not change. |
 | **Pick dbt data tests for each column role, and whether they warn or block** (`DBT-MODEL-TESTING`) | dbt | testing, data-quality | Picks dbt data tests that catch real defects for each column role, adds the freshness and volume checks column tests miss, and decides which failures block. |
 | **Set up dbt CI that builds only what a pull request changed** (`DBT-SLIM-CI-SETUP`) | dbt | testing, development-process | Sets up Slim CI for a dbt project: cheap checks first, then state:modified+ deferred to production in a schema per pull request. |
+| **Apply a Debezium change stream so replays and deletes converge** (`DEBEZIUM-CDC-PIPELINE-DESIGN`) | sql, python | ingestion, database-administration | Sets up Debezium change data capture on PostgreSQL, MySQL or SQL Server without harming the source, then applies the events with a merge guarded by log position so duplicates, replays, out-of-order events and deletes leave the target equal to the source. |
 | **Maintain Delta tables without losing the versions readers still need** (`DELTA-TABLE-MAINTENANCE`) | spark, databricks | performance, database-administration | Keeps Delta Lake tables fast to read with compaction and the right layout, and sets VACUUM retention from who still reads old versions. |
 | **Split a monolithic ETL function into testable units** (`ETL-DECOMPOSITION`) | python | refactoring, orchestration | Splits a monolithic extract-transform-load function into testable units with I/O at the edges. |
 | **Make a pipeline write safe to re-run, and prove it** (`IDEMPOTENT-WRITE-DESIGN`) | sql, python | ingestion, orchestration, data-quality | Designs loads and transformations so that a retry, repair or backfill of the same window leaves the same result, and proves it by running the window twice. |
+| **Extract incrementally from any source without missing late or deleted rows** (`INCREMENTAL-EXTRACTION-DESIGN`) | any | ingestion, data-quality | Designs or reviews the extract step of an ingestion pipeline from a database, an API, files or a SaaS tool: the extraction mode, a watermark proven trustworthy, an overlap for late changes, delete handling, immutable raw landing, and API paging, retries and completeness checks. |
 | **Turn a requested metric into a definition that can be implemented twice** (`KPI-DEFINITION-BUILDING`) | any | data-modeling | Turns a metric requested in words into a specification precise enough that two independent implementations produce the same number. |
 | **Define what belongs in each medallion layer, on any platform** (`MEDALLION-LAYER-BOUNDARIES`) | any | data-modeling, ingestion | Sets what bronze, silver and gold each hold and must not hold, how data moves between them safely, and where quality checks sit, for Fabric, Databricks, plain Spark or dbt. |
 | **Reconcile migrated data with the legacy warehouse, column by column** (`MIGRATION-DATA-RECONCILIATION`) | any | data-quality | Compares data moved from a legacy warehouse (SAP BW, Teradata, Oracle) with its lakehouse copy, separates format differences from real ones, and reports only the real ones. |
@@ -70,8 +72,10 @@ one project gets.
 | **Diagnose one Snowflake query from its profile** (`SNOWFLAKE-QUERY-PROFILE-DIAGNOSIS`) | snowflake | performance, debugging, database-administration | Diagnoses one Snowflake query from its profile and operator statistics. |
 | **Rewrite Snowflake SQL without changing results** (`SNOWFLAKE-QUERY-REWRITE`) | snowflake | performance, refactoring | Rewrites a Snowflake query for performance without changing its results. |
 | **Repair Snowflake semantic view drift** (`SNOWFLAKE-SEMANTIC-VIEW-DRIFT`) | snowflake | data-modeling, data-quality | Finds where a semantic view no longer matches its tables and repairs it without losing hand-written descriptions. |
+| **Profile a new source before writing its contract or pipeline** (`SOURCE-DATA-PROFILING`) | any | ingestion, data-quality | Counts what a new source actually sends, from file formats and keys to orphans, missing days and personal data, and marks each finding as a question for the data contract or a rule for the pipeline. |
 | **Tune a slow Spark job from its Spark UI evidence** (`SPARK-JOB-TUNING`) | spark, databricks | performance, debugging | Finds the stage and the cause that dominate a slow or memory-failing Spark job, fixes that cause and measures the result. |
 | **Design Spark streaming queries that restart without loss or duplicates** (`SPARK-STREAMING-QUERY-DESIGN`) | spark, databricks | ingestion | Designs Structured Streaming queries outside declarative pipelines so that restarts, code changes and failures neither skip nor repeat data, and state stays bounded. |
+| **Find tables nobody reads and retire them without breaking a reader** (`UNUSED-TABLE-RETIREMENT`) | any | database-administration, performance | Finds warehouse tables, views and columns that nobody reads, from query history that covers the business calendar, and prepares their retirement: owner, deprecation, archive, then drop. |
 
 ## Power BI (8)
 

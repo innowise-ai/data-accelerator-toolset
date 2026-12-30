@@ -184,6 +184,10 @@
   "Data engineering",
   "Pipelines, SQL and data safety"
  ],
+ "DEBEZIUM-CDC-PIPELINE-DESIGN": [
+  ["Data engineering", "Pipelines, SQL and data safety"],
+  ["Database administration", "Change data capture"]
+ ],
  "KPI-DEFINITION-BUILDING": [
   ["Data engineering", "Pipelines, SQL and data safety"],
   ["Power BI", "Metrics"],
@@ -194,6 +198,10 @@
   "Pipelines, SQL and data safety"
  ],
  "IDEMPOTENT-WRITE-DESIGN": [
+  "Data engineering",
+  "Pipelines, SQL and data safety"
+ ],
+ "INCREMENTAL-EXTRACTION-DESIGN": [
   "Data engineering",
   "Pipelines, SQL and data safety"
  ],
@@ -234,6 +242,10 @@
   "Pipelines, SQL and data safety"
  ],
  "DATA-INCIDENT-TRACING": [
+  "Data engineering",
+  "Pipelines, SQL and data safety"
+ ],
+ "SOURCE-DATA-PROFILING": [
   "Data engineering",
   "Pipelines, SQL and data safety"
  ],
@@ -370,5 +382,11 @@
  "GO-VULNERABILITY-REMEDIATION": [
   "General",
   "Go"
+ ],
+ "UNUSED-TABLE-RETIREMENT": [
+  ["Data engineering", "Pipelines, SQL and data safety"],
+  ["Database administration", "Snowflake"],
+  ["Database administration", "Databricks"],
+  ["Database administration", "PostgreSQL and MySQL"]
  ]
 }
