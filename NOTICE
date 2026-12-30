@@ -389,10 +389,13 @@ Upstream:  https://github.com/Unknown-333/awesome-data-engineering-skills (commi
 Licence:   Apache License 2.0, as modified by the upstream repository (see below)
 Copyright: Copyright 2026 awesome-data-engineering-skills contributors
 
-Eight skills were adapted into artifacts in this catalog, one of them with one
-section of a reference file of a ninth skill used as an additional source.
-A tenth skill was adapted into a section and a reference file of an existing
-artifact, CODE-CHANGE-REVIEW, which is otherwise original to this repository.
+Fourteen skills were used as sources for artifacts in this catalog. Eleven were
+each adapted into an artifact of their own, one of them with one section of a
+reference file of a fifteenth skill used as an additional source. Two were used
+to extend existing artifacts: one extended three of them, the other extended
+DBT-LEGACY-SQL-MIGRATION. The fourteenth was adapted into a section and a
+reference file of an existing artifact, CODE-CHANGE-REVIEW, which is otherwise
+original to this repository.
 
 About the licence: the repository's LICENSE file is the Apache License 2.0 with
 parts removed, which is why GitHub reports it as NOASSERTION. Section 4(d), the
@@ -516,6 +519,62 @@ Apache Iceberg, Apache Avro, Confluent Schema Registry, Apache Spark, Trino, dbt
 PostgreSQL, Snowflake and BigQuery documentation, and INSERT BY NAME was run on
 DuckDB 1.4.
 
+DBT-LEGACY-SQL-MIGRATION: this artifact existed in the catalog before, covering
+the port of one legacy query into dbt layers and its reconciliation with the
+original. Upstream's skill, a short workflow checklist, one reconciliation query
+and a list of pitfalls, was used as the source for extending it from one query
+to a set of legacy jobs. The artifact takes from upstream the inventory of jobs,
+dependencies and consumers and the triage of dead and duplicated jobs, the
+migration by domain in the strangler-fig pattern instead of a big-bang cutover,
+rewriting row-by-row procedures as set-based models, the parallel run of old and
+new before cutover, the decommission step, and upstream's causes of
+reconciliation differences (NULL, time zone, rounding and deduplication handling
+that the legacy system did implicitly), merged into the artifact's existing
+list rather than repeated. These are rewritten as prose that explains why each
+one matters. Upstream's reconciliation query, row counts and sums compared until
+they match within tolerance, was not carried over; the artifact keeps its own
+two-directional EXCEPT comparison and compares per business date during the
+parallel run. Content was added that upstream does not contain, including where
+SQL Server, Oracle, Teradata and PostgreSQL record reads and the limits of each,
+a reader window that covers the business calendar, following a read to a person,
+writers to legacy outputs, history that the sources no longer hold, retiring a
+job by revoking reads rather than leaving a stale table, ordering domains with
+shared dimensions first, tracking remaining legacy dependencies as a dbt source
+group, the window frame and tie-break of a rewritten cursor, engine-specific
+causes of differences (Oracle empty strings, SQL Server collation and trailing
+spaces, integer division, Snowflake's default session time zone, IGNORE_DUP_KEY),
+exit criteria agreed before a parallel run, explained differences sent to
+consumers before they move, compatibility models with an owner and an end date,
+and a reference on where SSIS packages and Informatica PowerCenter mappings keep
+logic outside their SQL, which upstream names but does not describe.
+
+DATA-QUALITY-CONTROLS, DBT-MODEL-TESTING and PIPELINE-OUTPUT-REVIEW: upstream's
+skill is a short checklist of six quality dimensions, a five-step workflow, one
+example each for Great Expectations and Soda, and a list of pitfalls. These
+artifacts existed before and were extended with it, not created from it. They
+keep the six dimensions as a coverage map, checking at the entry, deciding warn
+or block by business impact, routing failures to an owner with the failing rows,
+source-to-target reconciliation, freshness as the most often missed dimension
+and baselines in place of fixed thresholds on seasonal data, rewritten as prose
+that explains why each one matters. Two things were changed rather than carried
+over. Upstream compares a day's row count with the trailing average; the
+artifacts compare it with the median of the same weekday and leave failed loads
+out of the history, because one bad day moves the average and a weekly pattern
+makes yesterday the wrong comparison. Upstream's Great Expectations example uses
+the validator interface of releases before GX Core 1.0; the artifacts use the
+1.x API and split blocking and warning expectations into separate suites.
+Content was added that upstream does not contain, including measuring freshness
+from the data rather than the job and running it on its own schedule, which
+problems belong at the entry and which at the outputs, warning and blocking bands
+on one check, the state a block must leave behind, a check results table that
+doubles as the baseline history, same-window and documented-filter rules for
+reconciliation, a dbt generic test for volume against the weekday median with
+warn and error severities, warn_if and error_if with stored failures, and input
+freshness and source reconciliation in the review of a pipeline run. Tool
+statements were checked against the dbt, Great Expectations and Soda Core
+documentation and sources, and the dbt examples were run on dbt 1.12 with
+DuckDB.
+
 CODE-CHANGE-REVIEW: upstream's skill is a copyable review checklist, a short
 list of what to look for, three review patterns and a list of pitfalls. Only the
 section "When the change writes data" in SKILL.md and the file
@@ -565,6 +624,57 @@ green run does not prove. The dbt statements were run with dbt Core 1.12 and
 dbt-duckdb 1.11 on DuckDB, and the SQLFluff configuration with SQLFluff 4.5 and
 sqlfluff-templater-dbt.
 
+DEBEZIUM-CDC-PIPELINE-DESIGN: upstream's skill is a short checklist with a
+workflow, one MERGE pattern and a list of pitfalls. The artifact keeps enabling
+the log on the source, the snapshot followed by streaming, a MERGE on the
+primary key ordered by log position, deletes and tombstones, the unconsumed
+replication slot and incremental snapshots, rewritten as prose that explains why
+each one matters. Upstream's MERGE was not carried over as published: its delete
+branch has no position guard, so a replayed delete removes a row that a later
+event re-created, and its insert branch excludes deletes, so a delete for a key
+the target has not seen yet is dropped and the older create that arrives after
+it inserts the row. The artifact guards every matched branch by position, clears
+the delete flag on an update or create, and inserts an unseen delete as a
+deleted row. Content was added that upstream does not contain, including what
+the position is and how to compare it on PostgreSQL, MySQL and SQL Server,
+landing events raw before applying them, hard deletes that a late event
+resurrects, topic compaction removing tombstones, truncates skipped by default,
+the placeholder for unchanged TOAST values, the defaults of the
+ExtractNewRecordState transform, a table without a primary key in a publication
+breaking the application's updates and deletes, heartbeats, failover, binlog and
+change-table retention, the schema history topic, decimal encoding, transaction
+metadata, and nine tests for the apply step. Connector and database statements
+were checked against the Debezium 3.7, PostgreSQL, MySQL and SQL Server
+documentation.
+
+PIPELINE-OBSERVABILITY-DESIGN: upstream's skill is a short checklist of the four
+signals (freshness, volume, quality, run health), a five-step workflow, one
+freshness query and a list of pitfalls. The artifact keeps the four signals, an
+SLA for each dataset that drives decisions, stored run metrics, trailing
+baselines rather than fixed thresholds, alerts that name the dataset, the breach,
+the blast radius, a runbook and an owner, grouping and deduplication, and the
+point that every job succeeding does not mean the data is fine, rewritten as
+prose that explains why each one matters. Upstream's volume check compares a
+day with the mean of the previous days; the artifact uses the median of the same
+weekday instead, because one outage day pulls a mean for weeks and a weekly
+pattern makes every Monday an anomaly against the average of the week, and adds
+a minimum history and an absolute floor. Upstream's freshness query was not
+carried over, and of its list of tools only the open-source ones are named; the
+list included a paid product, which this catalog does not assume. Content was added that upstream does not contain,
+including choosing the datasets with their readers, setting the SLA from when
+the reader needs the data rather than when the pipeline finishes, recording "no
+SLA agreed" instead of guessing one, the two clocks of freshness, quiet periods
+and late-arriving data, running freshness checks outside the pipeline they
+watch and a heartbeat on the checker, volume in both directions, per slice and
+zero rows, the ready-by check of a missing partition, quality as a rate, a run
+metrics table with a row written when each attempt starts and keyed for
+idempotent writes, existing sources of run history in dbt and Airflow, replaying a rule against
+history before enabling it, resetting a baseline after an expected change,
+grouping alerts by lineage and alerting after the last retry, tuning by whether
+anyone acted on an alert, and the Airflow 3 replacement of SLAs by Deadline
+Alerts. The baseline query was run on DuckDB 2.0, and the dbt and Airflow
+statements were checked against their documentation.
+
 DELTA-TABLE-MAINTENANCE: upstream's skill is a short checklist for Databricks
 pipelines covering Delta and Unity Catalog, Auto Loader, medallion layers,
 MERGE, OPTIMIZE and Z-ORDER, Photon and job clusters, with a list of pitfalls.
@@ -592,6 +702,39 @@ safety check refusing a RETAIN shorter than the table's retention property,
 VACUUM deleting an untracked file but not a `_checkpoints` directory, the
 clustering limits, and time travel still reaching deleted rows after REORG PURGE.
 
+INCREMENTAL-EXTRACTION-DESIGN: upstream's skill is a short workflow checklist,
+three patterns and a list of pitfalls. The artifact keeps its subjects: the
+choice between a full snapshot, a watermark and change data capture, a
+trustworthy watermark that is stored and resumed from, an overlap window for
+late updates made safe by an idempotent load, deletes that a watermark cannot
+see, landing raw data immutably so a replay does not re-pull the source, API
+cursor pagination, backoff with jitter on 429 and 5xx, checkpoints mid-stream
+and count checks, and managed EL tools against custom code, rewritten as prose
+that explains why each one matters. Two statements were corrected rather than
+carried over. Upstream offers a monotonic sequence as a trustworthy alternative
+to `updated_at`; sequence values are allocated at insert and can commit out of
+order, so the artifact gives them the same commit lag and overlap as a
+timestamp, and names change data capture, which delivers whole transactions in
+commit order and resumes from a commit position, as the commit-ordered option.
+Upstream's overlap example reads every column with a fixed three-day overlap;
+the artifact lists columns and sizes the overlap from measured lateness.
+Upstream's CDC pattern was not carried over; change data capture is named as
+an option only.
+Content was added that upstream does not contain, including the full snapshot
+as the default and the snapshot comparison, SQL Server Change Tracking and its
+minimum valid version, MySQL's ON UPDATE CURRENT_TIMESTAMP rules, SQL Server
+MIN_ACTIVE_ROWVERSION, Oracle ORA_ROWSCN, precision, time zone and clock skew
+traps, proving a watermark by comparing a closed day's keys and hashes, storing
+the position only after the data lands and keeping its history, the scheduler
+interval as an alternative to stored state, deduplication by source version
+rather than load time, the trap of a key reconciliation that marks rows
+inserted between its two reads, sources that truncate and reload, replaceable
+raw batches, offset paging, result caps of search endpoints, Retry-After and a
+shared rate limiter, expiring cursors, the ways a pull ends early while looking
+complete, incremental loading of files, the questions to ask of a managed
+tool, a review table and five verification runs. Engine statements were checked
+against the MySQL, SQL Server, Oracle Database and Snowflake documentation.
+
 Artifacts derived from this source:
 
   AIRFLOW-RUN-FAILURE-DIAGNOSIS <- skills/debugging-airflow-pipelines
@@ -599,10 +742,17 @@ Artifacts derived from this source:
   CODE-CHANGE-REVIEW         <- skills/reviewing-data-pipeline-code
                                 (the "When the change writes data" section
                                 and references/data-pipeline-changes.md only)
+  DATA-QUALITY-CONTROLS      <- skills/implementing-data-quality-checks
+  DBT-LEGACY-SQL-MIGRATION   <- skills/migrating-legacy-etl
+  DBT-MODEL-TESTING          <- skills/implementing-data-quality-checks
   DBT-SLIM-CI-SETUP          <- skills/implementing-data-cicd
+  DEBEZIUM-CDC-PIPELINE-DESIGN <- skills/implementing-cdc-with-debezium
   DELTA-TABLE-MAINTENANCE    <- skills/engineering-databricks-pipelines
   IDEMPOTENT-WRITE-DESIGN    <- skills/writing-idempotent-transformations
+  INCREMENTAL-EXTRACTION-DESIGN <- skills/building-ingestion-pipelines
   MEDALLION-LAYER-BOUNDARIES <- skills/designing-medallion-architecture
+  PIPELINE-OBSERVABILITY-DESIGN <- skills/implementing-pipeline-observability
+  PIPELINE-OUTPUT-REVIEW     <- skills/implementing-data-quality-checks
   SCHEMA-EVOLUTION-PLANNING  <- skills/handling-schema-evolution
   SPARK-JOB-TUNING <- skills/optimizing-pyspark-jobs
                       skills/optimizing-sql-queries/references/ENGINES.md
@@ -806,8 +956,27 @@ recorded read are deprecated before the drop like any other, "never read" became
 unused columns. The output is Markdown; the example page and its fonts were not
 copied.
 
+SOURCE-DATA-PROFILING: upstream's `profile` skill is a list of eleven steps with
+an example report, an HTML page of findings about a fictional purchasing extract.
+The artifact takes the list of checks from the steps and the concrete defects
+from the page (mixed null tokens, formats that switch at a system change, IDs
+written several ways, repeated months, trailer rows, archived parents, deletes
+visible only by absence), and from `metadata` the rule that types come from a
+script reading every column as text. The text was rewritten to explain what each
+defect breaks downstream. Upstream marks every finding on its page as a contract
+decision; here each finding is marked either contract or pipeline, with a rule
+for telling them apart. The HTML report became Markdown, `argument-hint` was
+dropped, and the page and its fonts were not copied. Added here: the DuckDB and
+Spark queries, scanning without loading files into memory, masking of everything
+the script prints and the ways an engine leaks rows, the reader defaults that
+hide defects, uniqueness tested before and after normalising an ID, and the
+separation of observed facts from confirmed ones. The queries were run with
+DuckDB 1.5 and 2.0 and Spark 4.0 and 4.3 on synthetic extracts with planted
+defects.
+
 Artifacts derived from this source:
 
+  SOURCE-DATA-PROFILING <- skills/profile, skills/metadata
   UNUSED-TABLE-RETIREMENT <- skills/big-review, skills/cost-review
 
 Upstream licence text, reproduced in full:

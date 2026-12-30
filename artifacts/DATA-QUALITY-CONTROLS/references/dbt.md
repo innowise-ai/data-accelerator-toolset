@@ -179,3 +179,39 @@ statistic, better direction, target) and generate the computation with a macro,
 as for rules. Materialise the results incrementally, keyed by measure, segment,
 stage and batch, so each batch adds a point to the trend instead of replacing the
 last one.
+
+## Table checks
+
+The checks from [table-checks.md](table-checks.md) are ordinary dbt tests and
+source freshness, and
+[dbt-model-testing](../../DBT-MODEL-TESTING/SKILL.md) covers them: freshness
+scheduled apart from the build, a volume test against the same weekday's median,
+and `warn_if` and `error_if` for a warning band and a blocking band. Put the
+table-level tests that block in `dbt build`, the volume test and `not_empty`, on
+the sources, where a failure stops the source before any model reads it.
+Freshness and the schema contract cannot sit there. `dbt build` does not run
+source freshness, so run `dbt source freshness` as a separate step before the
+build and stop the build when it errors. Contracts are not supported on sources,
+so put the contract on the staging model.
+
+Record rules are the exception where a quarantine exists. A blocking `not_null`
+on `stg_order_lines` skips `int_order_lines__failures` and everything after it,
+so the bad line never reaches the quarantine and every order stops for it, as
+described at the top of this file. Write those rules in the seed, and keep any
+dbt test on the same columns of staging at `warn`.
+
+A failing test skips what is downstream of the model it tests, but that model is
+already built. To keep a published table at its last good state, build and test
+in a schema nobody reads, and swap or copy into the published schema in a step
+that runs only when the tests pass.
+
+dbt keeps no history of the measured values, and the baselines need one.
+`target/run_results.json` has every test's unique id and status, but its
+`failures` is the number of rows the test query returned, so the volume test
+records 1 on a bad day and 0 on a good one, never the row count. Keep the counts
+in an incremental model that adds one row per table and load day or batch on
+each run, and read the baselines from there. Load `run_results.json` for the
+outcomes, and `target/sources.json`, which `dbt source freshness` writes, for
+freshness, which is not in `run_results.json`. Keep the batch id with each row by
+passing it as a variable to the run, so a result can be joined to the quarantine
+and the comparison of the same batch.

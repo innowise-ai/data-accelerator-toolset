@@ -225,16 +225,19 @@
     },
     {
       "id": "DATA-QUALITY-CONTROLS",
-      "version": "0.1.0",
+      "version": "0.2.1",
       "source_path": "artifacts/DATA-QUALITY-CONTROLS",
       "applies_to": {},
       "strength": "on-demand",
       "topics": ["data-quality", "ingestion"],
       "scope": "project",
       "presentation": {
-        "name": "Build data quality controls: quarantine, release diff, scorecards",
-        "summary": "Builds the controls that keep invalid records out of published data, show what each publish changes, and score data quality per source and stage.",
+        "name": "Build data quality controls: table checks, quarantine, release diff, scorecards",
+        "summary": "Builds the controls that check each table's freshness, volume and integrity, keep invalid records out of published data, show what each publish changes, and score data quality per source and stage.",
         "benefits": [
+          "Covers each table across six quality dimensions, with a warn-or-block decision per check and an owner for every failure",
+          "Sets volume thresholds against the same weekday's history, so a weekly pattern does not raise an alarm every weekend",
+          "Reconciles critical flows with the source by count and sum per day, so drifting totals are caught when every row passes",
           "Quarantines failing records at the smallest entity, with a reason the source can act on, and resolves them on a passing rerun",
           "Stops a batch on structural changes, so a dropped column is not reported as mass data loss",
           "Compares each publish with the last one per entity and field, against thresholds kept in configuration",
@@ -436,7 +439,7 @@
     },
     {
       "id": "DBT-LEGACY-SQL-MIGRATION",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "source_path": "artifacts/DBT-LEGACY-SQL-MIGRATION",
       "applies_to": {
         "frameworks": ["dbt"]
@@ -446,15 +449,18 @@
       "scope": "project",
       "requires": {
         "tools": ["dbt Core CLI with the project's warehouse adapter"],
-        "access": ["Warehouse credentials in profiles.yml for a target the agent may build into"]
+        "access": ["Warehouse credentials in profiles.yml for a target the agent may build into", "Read access to the legacy database and its job scheduler, plus the monitoring grants that expose its query history or audit views (for example VIEW SERVER STATE on SQL Server, pg_read_all_stats on PostgreSQL)"]
       },
       "presentation": {
-        "name": "Port legacy SQL into dbt and reconcile it",
-        "summary": "Ports legacy SQL into dbt layer by layer and reconciles against the original.",
+        "name": "Migrate legacy SQL and ETL jobs into dbt, from triage to decommission",
+        "summary": "Triages legacy jobs by consumer, moves them into dbt one domain at a time, reconciles each port with the original once and over a parallel run, and retires the legacy path.",
         "benefits": [
-          "Separates what to reuse from what to rewrite",
-          "Builds the staging layer before porting business logic",
-          "Reconciles migrated output against the legacy result"
+          "Finds which legacy jobs still have a consumer before any is ported",
+          "Phases the move by domain, shared dimensions first, with remaining legacy dependencies visible in dbt lineage",
+          "Ports each query layer by layer and rewrites cursors and row loops as set-based models",
+          "Reconciles with the original, including NULL, collation, rounding, time zone and deduplication differences between engines",
+          "Runs old and new in parallel against exit criteria agreed in advance, before consumers move",
+          "Plans the decommission so the legacy path is switched off rather than left running"
         ]
       }
     },
@@ -534,7 +540,7 @@
     },
     {
       "id": "DBT-MODEL-TESTING",
-      "version": "0.1.3",
+      "version": "0.2.0",
       "source_path": "artifacts/DBT-MODEL-TESTING",
       "applies_to": {
         "frameworks": ["dbt"]
@@ -547,11 +553,13 @@
         "access": ["Warehouse credentials in profiles.yml for a target the agent may build into"]
       },
       "presentation": {
-        "name": "Pick dbt data tests for each column role",
-        "summary": "Picks dbt data tests that catch real defects for each column role.",
+        "name": "Pick dbt data tests for each column role, and whether they warn or block",
+        "summary": "Picks dbt data tests that catch real defects for each column role, adds the freshness and volume checks column tests miss, and decides which failures block.",
         "benefits": [
           "Chooses tests by what the column is, not by habit",
           "Covers keys, relationships and accepted values where they matter",
+          "Adds source freshness and a volume test against the same weekday's median, which column tests cannot replace",
+          "Blocks in staging and warns on soft signals, with failing rows stored and an owner named",
           "Gives a procedure for what to do when a test fails"
         ]
       }
@@ -585,6 +593,30 @@
           "Builds only changed models and their children, reading the rest from production",
           "Detects a stale production manifest before it makes CI check the wrong models",
           "Gives each pull request its own schema and drops it when the pull request closes"
+        ]
+      }
+    },
+    {
+      "id": "DEBEZIUM-CDC-PIPELINE-DESIGN",
+      "version": "0.1.0",
+      "source_path": "artifacts/DEBEZIUM-CDC-PIPELINE-DESIGN",
+      "applies_to": {
+        "languages": ["sql", "python"]
+      },
+      "strength": "on-demand",
+      "topics": ["ingestion", "database-administration"],
+      "scope": "project",
+      "requires": {
+        "access": ["Read access to the source database's replication settings and catalog views; any change to the source is made by its owner after the user approves", "A non-production target table the agent may write to for the apply tests"]
+      },
+      "presentation": {
+        "name": "Apply a Debezium change stream so replays and deletes converge",
+        "summary": "Sets up Debezium change data capture on PostgreSQL, MySQL or SQL Server without harming the source, then applies the events with a merge guarded by log position so duplicates, replays, out-of-order events and deletes leave the target equal to the source.",
+        "benefits": [
+          "Checks and proposes the log, slot, publication and retention settings for each database before capture starts",
+          "Orders events by the source's log position and guards every merge branch, so a replayed or late event never overwrites a newer row",
+          "Handles deletes, tombstones, truncates and unchanged TOAST values without resurrecting or blanking rows",
+          "Warns before a slot fills the source's disk or a binlog or change-table retention forces a new snapshot"
         ]
       }
     },
@@ -787,6 +819,30 @@
       }
     },
     {
+      "id": "INCREMENTAL-EXTRACTION-DESIGN",
+      "version": "0.1.0",
+      "source_path": "artifacts/INCREMENTAL-EXTRACTION-DESIGN",
+      "applies_to": {},
+      "strength": "on-demand",
+      "topics": ["ingestion", "data-quality"],
+      "scope": "project",
+      "requires": {
+        "access": ["Read access to the source (database, API or file location), preferably a replica, and to the raw landing tables, to compare a closed window's counts, and the source's keys and row hashes, with what landed"]
+      },
+      "presentation": {
+        "name": "Extract incrementally from any source without missing late or deleted rows",
+        "summary": "Designs or reviews the extract step of an ingestion pipeline from a database, an API, files or a SaaS tool: the extraction mode, a watermark proven trustworthy, an overlap for late changes, delete handling, immutable raw landing, and API paging, retries and completeness checks.",
+        "benefits": [
+          "Chooses between a full snapshot, a watermark and change data capture for each table",
+          "Checks that the watermark moves on every write, in commit order and with a tie-breaker, and stores it only after the data lands",
+          "Sizes an overlap window from measured lateness and makes the repeated rows harmless",
+          "Finds the deletes a watermark cannot see, by soft delete, key reconciliation or change data capture",
+          "Pages, retries and checkpoints API pulls so a partial pull is never recorded as complete",
+          "Lists what to check before relying on Fivetran, Airbyte or a similar tool"
+        ]
+      }
+    },
+    {
       "id": "KPI-DEFINITION-BUILDING",
       "version": "0.1.0",
       "source_path": "artifacts/KPI-DEFINITION-BUILDING",
@@ -899,7 +955,7 @@
     },
     {
       "id": "PIPELINE-CHECK-SELECTION",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "source_path": "artifacts/PIPELINE-CHECK-SELECTION",
       "applies_to": {},
       "strength": "on-demand",
@@ -916,8 +972,31 @@
       }
     },
     {
+      "id": "PIPELINE-OBSERVABILITY-DESIGN",
+      "version": "0.1.0",
+      "source_path": "artifacts/PIPELINE-OBSERVABILITY-DESIGN",
+      "applies_to": {},
+      "strength": "on-demand",
+      "topics": ["data-quality", "orchestration"],
+      "scope": "project",
+      "requires": {
+        "access": ["Read access to the monitored tables and to run history (dbt artifacts, orchestrator metadata) to measure current freshness, volume and duration before setting thresholds"]
+      },
+      "presentation": {
+        "name": "Set up pipeline monitoring that catches stale or wrong data first",
+        "summary": "Designs the standing monitoring of data pipelines: an SLA for each dataset people act on, freshness, volume, quality and run-health signals, stored run metrics, thresholds from trailing baselines, and alerts an on-call engineer can act on, so the dataset's owner learns of a problem before its readers do.",
+        "benefits": [
+          "Sets an SLA for each dataset that drives a decision, from when its readers need it rather than when the pipeline happens to finish",
+          "Measures freshness from the data's own timestamps, on a schedule that still runs when the pipeline does not",
+          "Stores a metrics row for every run attempt, failures included, so creeping duration and shrinking volume show up in history",
+          "Compares volume with the median of the same weekday in recent weeks instead of a fixed number",
+          "Sends one alert per upstream failure, naming the dataset, the breach, the blast radius, a runbook and an owner"
+        ]
+      }
+    },
+    {
       "id": "PIPELINE-OUTPUT-REVIEW",
-      "version": "0.1.2",
+      "version": "0.2.1",
       "source_path": "artifacts/PIPELINE-OUTPUT-REVIEW",
       "applies_to": {},
       "strength": "on-demand",
@@ -927,7 +1006,9 @@
         "name": "Review the data a pipeline run actually produced",
         "summary": "Reviews the data a pipeline run actually produced, not just whether tests passed.",
         "benefits": [
+          "Confirms the run read current inputs before judging its output",
           "Reconciles row accounting so silently dropped rows surface",
+          "Reconciles totals with the source per day and segment for critical measures",
           "Checks keys, contracts and drift against a recorded baseline",
           "Reports INSUFFICIENT EVIDENCE instead of guessing a verdict"
         ]
@@ -954,7 +1035,7 @@
     },
     {
       "id": "POSTGRES-SOURCE-EXTRACTION",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "source_path": "artifacts/POSTGRES-SOURCE-EXTRACTION",
       "applies_to": {
         "frameworks": ["postgres"]
@@ -1508,6 +1589,30 @@
           "Keeps a renamed column's element name and description instead of replacing them with a new element",
           "Carries existing comments, synonyms and instructions into the regenerated view",
           "Flags new columns that need a description instead of inventing one"
+        ]
+      }
+    },
+    {
+      "id": "SOURCE-DATA-PROFILING",
+      "version": "0.1.0",
+      "source_path": "artifacts/SOURCE-DATA-PROFILING",
+      "applies_to": {},
+      "strength": "on-demand",
+      "topics": ["ingestion", "data-quality"],
+      "scope": "project",
+      "requires": {
+        "tools": ["DuckDB (the Python package or CLI), or a Spark environment when the files need a cluster"],
+        "access": ["Read access to the landing files or tables of the source being profiled"]
+      },
+      "presentation": {
+        "name": "Profile a new source before writing its contract or pipeline",
+        "summary": "Counts what a new source actually sends, from file formats and keys to orphans, missing days and personal data, and marks each finding as a question for the data contract or a rule for the pipeline.",
+        "benefits": [
+          "Scans every row with DuckDB or Spark and reads every column as text, so IDs keep their leading zeros and rare defects are found",
+          "Finds the day a date, number or schema format switched, and the files where it did",
+          "Tests keys and references both as written and after normalising, and explains why rows repeat or point at nothing",
+          "Prints counts and masked shapes only, so no raw row or personal value reaches the agent",
+          "Ends with ranked findings, the facts for the contract and the cleaned layer, and questions ready to send to the source"
         ]
       }
     },
