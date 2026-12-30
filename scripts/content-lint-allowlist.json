@@ -75,6 +75,24 @@
       "rule": "sql-drop",
       "contains": "`DROP COLUMN`",
       "reason": "Names the column change in the list of privileges the maintenance commands need. Nothing is run."
+    },
+    {
+      "path": "artifacts/UNUSED-TABLE-RETIREMENT/references/retirement-statements.md",
+      "rule": "sql-drop",
+      "contains": "-- drop table analytics.mart.orders_copy__deprecated_20260316;",
+      "reason": "Snowflake template for the last retirement step, commented out. The table owner runs it after the deprecation window; the skill itself drops nothing. The UNDROP follows it."
+    },
+    {
+      "path": "artifacts/UNUSED-TABLE-RETIREMENT/references/retirement-statements.md",
+      "rule": "sql-drop",
+      "contains": "-- drop table mart.orders_copy__deprecated_20260316;",
+      "reason": "BigQuery and PostgreSQL templates for the last retirement step (the same line in both sections), commented out. The table owner runs them after the deprecation window and the archive check; the skill itself drops nothing."
+    },
+    {
+      "path": "artifacts/UNUSED-TABLE-RETIREMENT/references/retirement-statements.md",
+      "rule": "sql-drop",
+      "contains": "-- drop table main.mart.orders_copy__deprecated_20260316;",
+      "reason": "Databricks template for the last retirement step, commented out. The table owner runs it after the deprecation window; the skill itself drops nothing. The UNDROP follows it."
     }
   ]
 }

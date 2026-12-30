@@ -389,13 +389,13 @@ Upstream:  https://github.com/Unknown-333/awesome-data-engineering-skills (commi
 Licence:   Apache License 2.0, as modified by the upstream repository (see below)
 Copyright: Copyright 2026 awesome-data-engineering-skills contributors
 
-Twelve skills were used as sources for artifacts in this catalog. Nine were each
-adapted into an artifact of their own, one of them with one section of a
-reference file of a thirteenth skill used as an additional source. Two were used
+Fourteen skills were used as sources for artifacts in this catalog. Eleven were
+each adapted into an artifact of their own, one of them with one section of a
+reference file of a fifteenth skill used as an additional source. Two were used
 to extend existing artifacts: one extended three of them, the other extended
-DBT-LEGACY-SQL-MIGRATION. The twelfth was adapted into a section and a reference
-file of an existing artifact, CODE-CHANGE-REVIEW, which is otherwise original to
-this repository.
+DBT-LEGACY-SQL-MIGRATION. The fourteenth was adapted into a section and a
+reference file of an existing artifact, CODE-CHANGE-REVIEW, which is otherwise
+original to this repository.
 
 About the licence: the repository's LICENSE file is the Apache License 2.0 with
 parts removed, which is why GitHub reports it as NOASSERTION. Section 4(d), the
@@ -624,6 +624,29 @@ green run does not prove. The dbt statements were run with dbt Core 1.12 and
 dbt-duckdb 1.11 on DuckDB, and the SQLFluff configuration with SQLFluff 4.5 and
 sqlfluff-templater-dbt.
 
+DEBEZIUM-CDC-PIPELINE-DESIGN: upstream's skill is a short checklist with a
+workflow, one MERGE pattern and a list of pitfalls. The artifact keeps enabling
+the log on the source, the snapshot followed by streaming, a MERGE on the
+primary key ordered by log position, deletes and tombstones, the unconsumed
+replication slot and incremental snapshots, rewritten as prose that explains why
+each one matters. Upstream's MERGE was not carried over as published: its delete
+branch has no position guard, so a replayed delete removes a row that a later
+event re-created, and its insert branch excludes deletes, so a delete for a key
+the target has not seen yet is dropped and the older create that arrives after
+it inserts the row. The artifact guards every matched branch by position, clears
+the delete flag on an update or create, and inserts an unseen delete as a
+deleted row. Content was added that upstream does not contain, including what
+the position is and how to compare it on PostgreSQL, MySQL and SQL Server,
+landing events raw before applying them, hard deletes that a late event
+resurrects, topic compaction removing tombstones, truncates skipped by default,
+the placeholder for unchanged TOAST values, the defaults of the
+ExtractNewRecordState transform, a table without a primary key in a publication
+breaking the application's updates and deletes, heartbeats, failover, binlog and
+change-table retention, the schema history topic, decimal encoding, transaction
+metadata, and nine tests for the apply step. Connector and database statements
+were checked against the Debezium 3.7, PostgreSQL, MySQL and SQL Server
+documentation.
+
 PIPELINE-OBSERVABILITY-DESIGN: upstream's skill is a short checklist of the four
 signals (freshness, volume, quality, run health), a five-step workflow, one
 freshness query and a list of pitfalls. The artifact keeps the four signals, an
@@ -679,6 +702,39 @@ safety check refusing a RETAIN shorter than the table's retention property,
 VACUUM deleting an untracked file but not a `_checkpoints` directory, the
 clustering limits, and time travel still reaching deleted rows after REORG PURGE.
 
+INCREMENTAL-EXTRACTION-DESIGN: upstream's skill is a short workflow checklist,
+three patterns and a list of pitfalls. The artifact keeps its subjects: the
+choice between a full snapshot, a watermark and change data capture, a
+trustworthy watermark that is stored and resumed from, an overlap window for
+late updates made safe by an idempotent load, deletes that a watermark cannot
+see, landing raw data immutably so a replay does not re-pull the source, API
+cursor pagination, backoff with jitter on 429 and 5xx, checkpoints mid-stream
+and count checks, and managed EL tools against custom code, rewritten as prose
+that explains why each one matters. Two statements were corrected rather than
+carried over. Upstream offers a monotonic sequence as a trustworthy alternative
+to `updated_at`; sequence values are allocated at insert and can commit out of
+order, so the artifact gives them the same commit lag and overlap as a
+timestamp, and names change data capture, which delivers whole transactions in
+commit order and resumes from a commit position, as the commit-ordered option.
+Upstream's overlap example reads every column with a fixed three-day overlap;
+the artifact lists columns and sizes the overlap from measured lateness.
+Upstream's CDC pattern was not carried over; change data capture is named as
+an option only.
+Content was added that upstream does not contain, including the full snapshot
+as the default and the snapshot comparison, SQL Server Change Tracking and its
+minimum valid version, MySQL's ON UPDATE CURRENT_TIMESTAMP rules, SQL Server
+MIN_ACTIVE_ROWVERSION, Oracle ORA_ROWSCN, precision, time zone and clock skew
+traps, proving a watermark by comparing a closed day's keys and hashes, storing
+the position only after the data lands and keeping its history, the scheduler
+interval as an alternative to stored state, deduplication by source version
+rather than load time, the trap of a key reconciliation that marks rows
+inserted between its two reads, sources that truncate and reload, replaceable
+raw batches, offset paging, result caps of search endpoints, Retry-After and a
+shared rate limiter, expiring cursors, the ways a pull ends early while looking
+complete, incremental loading of files, the questions to ask of a managed
+tool, a review table and five verification runs. Engine statements were checked
+against the MySQL, SQL Server, Oracle Database and Snowflake documentation.
+
 Artifacts derived from this source:
 
   AIRFLOW-RUN-FAILURE-DIAGNOSIS <- skills/debugging-airflow-pipelines
@@ -690,8 +746,10 @@ Artifacts derived from this source:
   DBT-LEGACY-SQL-MIGRATION   <- skills/migrating-legacy-etl
   DBT-MODEL-TESTING          <- skills/implementing-data-quality-checks
   DBT-SLIM-CI-SETUP          <- skills/implementing-data-cicd
+  DEBEZIUM-CDC-PIPELINE-DESIGN <- skills/implementing-cdc-with-debezium
   DELTA-TABLE-MAINTENANCE    <- skills/engineering-databricks-pipelines
   IDEMPOTENT-WRITE-DESIGN    <- skills/writing-idempotent-transformations
+  INCREMENTAL-EXTRACTION-DESIGN <- skills/building-ingestion-pipelines
   MEDALLION-LAYER-BOUNDARIES <- skills/designing-medallion-architecture
   PIPELINE-OBSERVABILITY-DESIGN <- skills/implementing-pipeline-observability
   PIPELINE-OUTPUT-REVIEW     <- skills/implementing-data-quality-checks
@@ -893,9 +951,68 @@ the class check, a time for the next update, the order in which the drafts are
 sent, closing the log entry, and a new worked example. The upstream example page
 and its fonts were not copied.
 
+DATA-CONTRACT-WRITING: upstream has a step list for writing a contract with a
+source system, a second one for building a source's column metadata, and one
+step of a third for the contract with a table's consumers, with an example
+contract and an example metadata file. The artifact takes from them the clauses
+of the source contract, the rule that a contract holds facts and agreements and
+never transformations, names and types from a script and descriptions only from
+documents, the list of open points, the additivity mark on measures, and the
+purchasing example, which was rewritten. The steps were rewritten as prose that
+explains what breaks without each clause, and both sides were put into one
+artifact. The examples were moved from version 3.1.0 of the Open Data Contract
+Standard to 3.2.0. Defects were fixed: a uniqueness check that concatenated the
+key columns, the file encoding in a custom property although the standard now
+has a field for it, no stated quoting rule, and nothing on what a day without
+changes looks like. Content was added that upstream does not contain, including
+the difference between observed, documented and agreed, the scope of a rule, the
+consumer clauses, the places where the standard is easy to misread, contract
+versions, and the map from each clause to the check that enforces it. Upstream's
+HTML pages and fonts were not taken. The example contracts were validated
+against the published ODCS 3.2.0 JSON schema and run against sample data with
+the datacontract CLI 1.3.1.
+
+UNUSED-TABLE-RETIREMENT: taken from upstream's big-review skill and its example
+page are the search for tables and columns that nobody read in the last 90 days,
+the check against month-end, quarter-end and year-end jobs, the classification
+of unused tables by purpose with an action for each, the unused columns per
+served table, and the rule that a table is deprecated first and dropped only
+after its owner agrees. From cost-review comes the storage spent on tables
+nobody reads. These are rewritten as prose that explains why each step matters.
+The code-health half of big-review and the rest of cost-review were not taken.
+New here are the read history of Snowflake, BigQuery, Databricks and PostgreSQL
+with what each one misses, following a job's read to a person, the tables that
+are unread on purpose, the storage a drop really frees, and the statements for
+each step with their undo. Changed from upstream's example: tables without a
+recorded read are deprecated before the drop like any other, "never read" became
+"no read recorded since" the start of the history, and keys are not listed as
+unused columns. The output is Markdown; the example page and its fonts were not
+copied.
+
+SOURCE-DATA-PROFILING: upstream's `profile` skill is a list of eleven steps with
+an example report, an HTML page of findings about a fictional purchasing extract.
+The artifact takes the list of checks from the steps and the concrete defects
+from the page (mixed null tokens, formats that switch at a system change, IDs
+written several ways, repeated months, trailer rows, archived parents, deletes
+visible only by absence), and from `metadata` the rule that types come from a
+script reading every column as text. The text was rewritten to explain what each
+defect breaks downstream. Upstream marks every finding on its page as a contract
+decision; here each finding is marked either contract or pipeline, with a rule
+for telling them apart. The HTML report became Markdown, `argument-hint` was
+dropped, and the page and its fonts were not copied. Added here: the DuckDB and
+Spark queries, scanning without loading files into memory, masking of everything
+the script prints and the ways an engine leaks rows, the reader defaults that
+hide defects, uniqueness tested before and after normalising an ID, and the
+separation of observed facts from confirmed ones. The queries were run with
+DuckDB 1.5 and 2.0 and Spark 4.0 and 4.3 on synthetic extracts with planted
+defects.
+
 Artifacts derived from this source:
 
+  DATA-CONTRACT-WRITING <- skills/contract, skills/metadata, skills/data-product
   DATA-INCIDENT-REPORT <- skills/incident
+  SOURCE-DATA-PROFILING <- skills/profile, skills/metadata
+  UNUSED-TABLE-RETIREMENT <- skills/big-review, skills/cost-review
 
 Upstream licence text, reproduced in full:
 

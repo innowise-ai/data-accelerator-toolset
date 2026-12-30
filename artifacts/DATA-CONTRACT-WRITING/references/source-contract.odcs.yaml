@@ -1,0 +1,210 @@
+# The contract between a data platform and one source system, as a draft before
+# the meeting with the source owner. Two of the source's tables are shown.
+# Fictional company, fictional data.
+# Every clause is an agreement or a fact about the data. How the platform loads,
+# cleans or models it is not here.
+
+kind: DataContract
+apiVersion: v3.2.0
+id: purchasing-source
+name: purchasing_source
+version: 0.1.0 # becomes 1.0.0 when both sides agree
+status: draft # draft -> active, by a person, after the owner agreed
+domain: purchasing
+description:
+  purpose: "Purchase orders and their lines, delivered daily from the purchasing system to the data platform."
+  limitations: "Orders archived before 2024-01-01 are not delivered."
+
+servers:
+  - server: landing
+    type: s3
+    # One delivery, not the whole folder: the keys below are unique within one file only.
+    # {model} is replaced with the table name by the datacontract CLI, not by the standard.
+    # ${DELIVERY_DATE} is an ODCS variable, taken from the environment, such as 2026-12-29.
+    location: s3://example-landing/purchasing/{model}/${DELIVERY_DATE}.csv
+    format: csv
+    encoding: UTF-8
+
+# Who answers for the data, by role or team mailbox rather than by a person's name.
+team:
+  name: purchasing-systems
+  members:
+    - username: purchasing-owner@example.com
+      role: owner
+      description: "Accountable for the source. Approves this contract and every new version of it."
+
+support:
+  - channel: purchasing-data
+    tool: email
+    scope: issues
+    url: mailto:purchasing-data@example.com
+    description: "A late, missing or broken delivery."
+  - channel: purchasing-changes
+    tool: email
+    scope: announcements
+    url: mailto:purchasing-changes@example.com
+    description: "Announcements of a planned change."
+
+slaProperties:
+  - id: delivery_frequency
+    property: frequency
+    value: 1
+    unit: d
+    description: "One file per table per calendar day, weekends included. A day without changes delivers a file with a header and no rows."
+  - id: ready_by
+    property: timeOfAvailability
+    value: "05:00+00:00"
+    description: "The files of the previous day are complete in the landing location by 05:00 UTC."
+  # No freshness clause on extracted_at: an empty file is a kept promise here, and
+  # an age measured on rows cannot tell a quiet day from a feed that stopped.
+  # The arrival of the file is what gets checked.
+
+customProperties:
+  - property: redelivery
+    value: "A file the platform rejects is sent again within one working day, under the same name and complete. It replaces the earlier file and does not add to it."
+  - property: changeNoticeDays
+    value: 14
+    description: "A breaking change is announced on purchasing-changes at least 14 days ahead, with the new version of this contract."
+  - property: breakingChanges
+    value: "Removing, renaming or retyping a column; a new meaning, unit or time zone under an old name; a new key; a change of file format, delivery type or delete marking; a new value in an enum."
+  - property: additiveChanges
+    value: "A new optional column at the end of the file. Announced, but it needs no notice period."
+  # The format clauses ODCS has no field for. One value each, for every file of the source.
+  - property: csvDelimiter
+    value: ";"
+  - property: csvQuote
+    value: '"'
+    description: "A quote inside a quoted value is doubled."
+  - property: csvHeader
+    value: true
+  - property: decimalSeparator
+    value: "."
+  - property: nullToken
+    value: ""
+    description: "An empty unquoted field is null. No other token (NULL, N/A, 0000-00-00) is used."
+
+schema:
+  - name: purchase_orders
+    physicalType: file
+    description: "One purchase order, the header. Its lines are in purchase_order_lines."
+    dataGranularityDescription: "One row per purchase order and delivery."
+    customProperties:
+      - property: deliveryType
+        value: changes
+        description: "Each file holds the orders created or changed since the previous file, as full rows, and every order that has a line in the same delivery."
+      - property: deleteMarking
+        value: "An order is never deleted, only cancelled through its lines."
+    properties:
+      - name: po_id
+        physicalName: PO_ID
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        unique: true # within one file; a changed order comes again in a later file
+        primaryKey: true
+        primaryKeyPosition: 1
+        description: "The purchase order number, 10 digits with leading zeros."
+        logicalTypeOptions:
+          pattern: "^[0-9]{10}$"
+      - name: currency
+        physicalName: CURRENCY
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: "The currency of every amount on the order, ISO 4217."
+        enum:
+          - value: EUR
+          - value: USD
+          - value: GBP
+      - name: extracted_at
+        physicalName: EXTRACTED_AT
+        logicalType: timestamp
+        logicalTypeOptions:
+          format: "yyyy-MM-dd HH:mm:ss"
+          timezone: false
+          defaultTimezone: UTC
+        physicalType: TIMESTAMP
+        required: true
+        description: "When the source wrote the row to the file, in UTC. Not the time the order changed."
+
+  - name: purchase_order_lines
+    physicalType: file
+    description: "One line of a purchase order, for one material."
+    dataGranularityDescription: "One row per purchase order line and delivery."
+    customProperties:
+      - property: deliveryType
+        value: changes
+        description: "Each file holds the lines created, changed or deleted since the previous file, as full rows."
+      - property: deleteMarking
+        value: "A deleted line is delivered once more with deletion_flag L. A line missing from a file has not changed."
+    relationships:
+      - type: foreignKey
+        from: purchase_order_lines.po_id
+        to: purchase_orders.po_id
+    properties:
+      - name: po_id
+        physicalName: PO_ID
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+        description: "The purchase order the line belongs to."
+      - name: line_no
+        physicalName: LINE_NO
+        logicalType: integer
+        physicalType: INTEGER
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 2
+        description: "The number of the line within the order."
+      - name: quantity
+        physicalName: QUANTITY
+        logicalType: integer
+        physicalType: INTEGER
+        required: true
+        description: "The ordered units."
+        logicalTypeOptions:
+          minimum: 1
+      - name: net_amount
+        physicalName: NET_AMOUNT
+        logicalType: number
+        physicalType: DECIMAL(15,2)
+        required: true
+        description: "The amount of the line without tax, in the currency of the order."
+      - name: plant
+        physicalName: PLANT
+        logicalType: string
+        physicalType: VARCHAR
+        required: false
+        # No description: the owner's documents do not say what the column holds.
+        # It is on the open-points list.
+      - name: deletion_flag
+        physicalName: DELETION_FLAG
+        logicalType: string
+        physicalType: VARCHAR
+        required: false
+        description: "L when the line was deleted in the source, S when it is blocked, empty otherwise."
+        enum:
+          - value: L
+            label: Deleted
+          - value: S
+            label: Blocked
+      - name: extracted_at
+        physicalName: EXTRACTED_AT
+        logicalType: timestamp
+        logicalTypeOptions:
+          format: "yyyy-MM-dd HH:mm:ss"
+          timezone: false
+          defaultTimezone: UTC
+        physicalType: TIMESTAMP
+        required: true
+        description: "When the source wrote the row to the file, in UTC. Not the time the line changed."
+    quality:
+      - id: line_key_unique
+        metric: duplicateValues
+        arguments:
+          properties: [po_id, line_no]
+        mustBe: 0
+        dimension: uniqueness
+        description: "A line appears at most once per file. Checked on one file at a time: across files a changed line repeats."
