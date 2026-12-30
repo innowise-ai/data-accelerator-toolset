@@ -12,7 +12,7 @@ runs a contract against the data. Its behaviour was checked with version 1.3.1.
 
 | Clause | What checks it | What that misses |
 |---|---|---|
-| Delimiter, encoding, decimal separator, null token | The structural check at ingestion ([data-quality-controls](../../DATA-QUALITY-CONTROLS/SKILL.md#two-kinds-of-failure-kept-apart)), with the values from the contract set explicitly in the reader | A reader that detects the format by itself accepts a changed one. The CLI passes a comma-separated file against a contract that says semicolon, because it does not read custom properties |
+| Delimiter, encoding, decimal separator, null token | The structural check at ingestion ([data-quality-controls](../../DATA-QUALITY-CONTROLS/SKILL.md#kinds-of-failure-kept-apart)), with the values from the contract set explicitly in the reader | A reader that detects the format by itself accepts a changed one. The CLI passes a comma-separated file against a contract that says semicolon, because it does not read custom properties |
 | Columns and types | The same structural check. In dbt nothing checks a source's column list; a staging model fails only when a column it names is gone | An added column, and a column that became empty but is still there |
 | Required columns | `not_null` on the source ([dbt-layer-boundaries](../../DBT-LAYER-BOUNDARIES/SKILL.md#sources)) | A placeholder such as `N/A` or `1900-01-01` |
 | Unique key | `unique` on the source, or a test on the combination for a composite key ([dbt-model-testing](../../DBT-MODEL-TESTING/SKILL.md)) | Scope: see below |
