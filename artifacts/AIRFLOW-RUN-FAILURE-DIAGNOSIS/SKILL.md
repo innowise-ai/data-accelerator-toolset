@@ -241,6 +241,10 @@ the user's decisions; propose them with the command, and do not run them.
 - **The re-run**: which task instances to clear, and whether they are safe to
   repeat.
 
+If the failure left data stale for the people who read it, or a source team has
+to act, [data-incident-report](../DATA-INCIDENT-REPORT/SKILL.md) turns
+this report into the messages and the incident log entry.
+
 Logs carry connection strings and data rows. Quote the shape of the error, with
 credentials and personal data replaced by a placeholder, even when the reader
 has access to the original; see

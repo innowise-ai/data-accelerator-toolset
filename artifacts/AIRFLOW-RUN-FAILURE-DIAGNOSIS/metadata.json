@@ -1,6 +1,6 @@
 {
   "id": "AIRFLOW-RUN-FAILURE-DIAGNOSIS",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "source_path": "artifacts/AIRFLOW-RUN-FAILURE-DIAGNOSIS",
   "applies_to": {
     "frameworks": ["airflow"]

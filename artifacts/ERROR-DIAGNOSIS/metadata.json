@@ -1,6 +1,6 @@
 {
   "id": "ERROR-DIAGNOSIS",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "source_path": "artifacts/ERROR-DIAGNOSIS",
   "applies_to": {},
   "strength": "on-demand",

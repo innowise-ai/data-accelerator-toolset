@@ -123,6 +123,10 @@ Before closing: does the output match what was asked for? Did you address the ca
 or suppress the signal? If a test failed, is the underlying data now correct — or
 did you edit the test?
 
+If a production build failed and left models stale for the people who read them,
+report it with [data-incident-report](../DATA-INCIDENT-REPORT/SKILL.md): what is
+affected, what they can use until it is fixed, and the incident log entry.
+
 ## Anti-patterns
 
 - Changing SQL before understanding why it failed

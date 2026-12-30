@@ -193,6 +193,10 @@ real, and it is exactly the case where a partial fix ships and the incident recu
 accounts for everything; a populated one is an honest handover. A report that quietly
 drops the inconvenient symptom is how a partial fix gets treated as complete.
 
+When the failure left data stale or wrong for the people who read it,
+[data-incident-report](../DATA-INCIDENT-REPORT/SKILL.md) takes this report as its
+input and drafts the messages to them and the incident log entry.
+
 ## Guardrails
 
 - Do not change code before the cause is proven.

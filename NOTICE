@@ -939,6 +939,18 @@ Upstream:  https://github.com/DataWithBaraa/claude-code-data-engineering-skills 
 Licence:   MIT
 Copyright: Copyright (c) 2026 Data With Baraa
 
+DATA-INCIDENT-REPORT: the parts of an incident record were taken from upstream's
+step list and its example page: status, "seen before", workaround, two solutions
+with a recommendation, the check of other tables, the two message drafts and the
+log entry with its fields. The diagnosis steps were left out, because other
+artifacts in this catalog cover them. The text was rewritten as prose that
+explains why each part matters, the output is Markdown instead of an HTML page,
+and the assumptions about one project's log path, run records and quarantine were
+removed. Added: a severity scale, wrong as opposed to stale outputs, verdicts for
+the class check, a time for the next update, the order in which the drafts are
+sent, closing the log entry, and a new worked example. The upstream example page
+and its fonts were not copied.
+
 DATA-CONTRACT-WRITING: upstream has a step list for writing a contract with a
 source system, a second one for building a source's column metadata, and one
 step of a third for the contract with a table's consumers, with an example
@@ -998,6 +1010,7 @@ defects.
 Artifacts derived from this source:
 
   DATA-CONTRACT-WRITING <- skills/contract, skills/metadata, skills/data-product
+  DATA-INCIDENT-REPORT <- skills/incident
   SOURCE-DATA-PROFILING <- skills/profile, skills/metadata
   UNUSED-TABLE-RETIREMENT <- skills/big-review, skills/cost-review
 

@@ -1,6 +1,6 @@
 {
   "id": "DATA-INCIDENT-TRACING",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "source_path": "artifacts/DATA-INCIDENT-TRACING",
   "applies_to": {},
   "strength": "on-demand",
