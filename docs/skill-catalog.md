@@ -5,8 +5,8 @@ Human-readable index of every artifact in this catalog, generated from
 Regenerate this file whenever artifacts are added, removed or re-described in
 the index — it is a rendering of `index.json`, not a second source of truth.
 
-90 artifacts today: 44 data-engineering specific (dbt, Snowflake, Spark, Databricks, Airflow, connectors that feed pipelines,
-PostgreSQL extraction, change data capture, idempotent writes, backfills, schema changes, Cortex agent regression checks, Python pipeline code, sensitive data handling, stack-agnostic pipeline quality, lakehouse
+91 artifacts today: 45 data-engineering specific (dbt, Snowflake, Spark, Databricks, Airflow, connectors that feed pipelines,
+PostgreSQL extraction, change data capture, idempotent writes, backfills, schema changes, Cortex agent regression checks, Python pipeline code, sensitive data handling, stack-agnostic pipeline quality and monitoring, lakehouse
 layering, job orchestration, streaming queries and metric definitions), 8 for Power BI, 8 for Tableau,
 5 for containers, local environments and Kubernetes, 2 for infrastructure as code, 1 for database administration, and 22
 general skills, three of them for Go modules and the rest for any stack. All are `on-demand` except
@@ -23,7 +23,7 @@ An artifact is only installed into a project if `accelerator-setup`'s
 questionnaire and scan match it — this list is the full menu, not what any
 one project gets.
 
-## Data engineering (44)
+## Data engineering (45)
 
 | Skill | Applies to | Topic(s) | What it does |
 |---|---|---|---|
@@ -34,7 +34,7 @@ one project gets.
 | **Keep a configuration form in step with the code that reads it** (`CONFIG-FORM-SCHEMA-ALIGNMENT`) | any | code-review | Checks that a component's config type, its JSON Schema and its UI schema describe the same fields, so a setting saved in the form is the setting that runs. |
 | **Harden a scheduled connector against silently dropped connections** (`CONNECTOR-CONNECTION-HARDENING`) | any | ingestion, code-review | Makes a connector that runs on a schedule survive connections that die while it is idle, and fail fast instead of hanging when they do. |
 | **Trace wrong data when the pipeline succeeded** (`DATA-INCIDENT-TRACING`) | any | debugging, data-quality | Traces wrong data back to the code that produced it when the pipeline reported success. |
-| **Build data quality controls: quarantine, release diff, scorecards** (`DATA-QUALITY-CONTROLS`) | any | data-quality, ingestion | Builds the controls that keep invalid records out of published data, show what each publish changes, and score data quality per source and stage. |
+| **Build data quality controls: table checks, quarantine, release diff, scorecards** (`DATA-QUALITY-CONTROLS`) | any | data-quality, ingestion | Builds the controls that check each table's freshness, volume and integrity, keep invalid records out of published data, show what each publish changes, and score data quality per source and stage. |
 | **Design Databricks declarative pipelines: table types, expectations, CDC** (`DATABRICKS-DECLARATIVE-PIPELINE-DESIGN`) | databricks | ingestion, data-modeling, data-quality | Designs Lakeflow pipelines (formerly DLT): a streaming table or materialized view per dataset, expectations, AUTO CDC and Auto Loader ingestion, without a full refresh losing history. |
 | **Design Databricks jobs that retry and repair without duplicating data** (`DATABRICKS-JOB-DESIGN`) | databricks | orchestration | Designs Lakeflow Jobs so that retries, repairs, queued runs and triggers never write the same data twice, with the right compute for each task. |
 | **Change Unity Catalog access without over-granting** (`DATABRICKS-UNITY-CATALOG-ACCESS-CHANGE`) | databricks | security, database-administration | Grants, revokes and restricts access in Databricks Unity Catalog with the smallest change that does the job, after tracing every path through which access is inherited. |
@@ -46,7 +46,7 @@ one project gets.
 | **Build and verify a new dbt model** (`DBT-MODEL-BUILD-VERIFY`) | dbt | data-modeling | Runs the build-and-verify loop for a new dbt model instead of stopping at compile. |
 | **Write dbt model and column descriptions** (`DBT-MODEL-DESCRIPTIONS`) | dbt | documentation | Writes model and column descriptions that state what the SQL cannot. |
 | **Refactor a dbt model and prove output is unchanged** (`DBT-MODEL-REFACTORING`) | dbt | refactoring | Restructures a dbt model while proving its output did not change. |
-| **Pick dbt data tests for each column role** (`DBT-MODEL-TESTING`) | dbt | testing, data-quality | Picks dbt data tests that catch real defects for each column role. |
+| **Pick dbt data tests for each column role, and whether they warn or block** (`DBT-MODEL-TESTING`) | dbt | testing, data-quality | Picks dbt data tests that catch real defects for each column role, adds the freshness and volume checks column tests miss, and decides which failures block. |
 | **Set up dbt CI that builds only what a pull request changed** (`DBT-SLIM-CI-SETUP`) | dbt | testing, development-process | Sets up Slim CI for a dbt project: cheap checks first, then state:modified+ deferred to production in a schema per pull request. |
 | **Apply a Debezium change stream so replays and deletes converge** (`DEBEZIUM-CDC-PIPELINE-DESIGN`) | sql, python | ingestion, database-administration | Sets up Debezium change data capture on PostgreSQL, MySQL or SQL Server without harming the source, then applies the events with a merge guarded by log position so duplicates, replays, out-of-order events and deletes leave the target equal to the source. |
 | **Maintain Delta tables without losing the versions readers still need** (`DELTA-TABLE-MAINTENANCE`) | spark, databricks | performance, database-administration | Keeps Delta Lake tables fast to read with compaction and the right layout, and sets VACUUM retention from who still reads old versions. |
@@ -57,6 +57,7 @@ one project gets.
 | **Reconcile migrated data with the legacy warehouse, column by column** (`MIGRATION-DATA-RECONCILIATION`) | any | data-quality | Compares data moved from a legacy warehouse (SAP BW, Teradata, Oracle) with its lakehouse copy, separates format differences from real ones, and reports only the real ones. |
 | **Generate SQL from natural language, validated before it runs** (`NL2SQL-QUERY-VALIDATION`) | sql | data-quality | Generates SQL from natural language without letting an unvalidated query reach the database. |
 | **Pick the cheapest checks a pipeline change needs** (`PIPELINE-CHECK-SELECTION`) | any | testing, data-quality | Selects the cheapest checks that would actually catch the regression a change can cause. |
+| **Set up pipeline monitoring that catches stale or wrong data first** (`PIPELINE-OBSERVABILITY-DESIGN`) | any | data-quality, orchestration | Designs the standing monitoring of data pipelines: an SLA for each dataset people act on, freshness, volume, quality and run-health signals, stored run metrics, thresholds from trailing baselines, and alerts an on-call engineer can act on, so the dataset's owner learns of a problem before its readers do. |
 | **Review the data a pipeline run actually produced** (`PIPELINE-OUTPUT-REVIEW`) | any | code-review, data-quality | Reviews the data a pipeline run actually produced, not just whether tests passed. |
 | **Extract from PostgreSQL incrementally without straining the production database** (`POSTGRES-SOURCE-EXTRACTION`) | postgres | ingestion, performance | Reads a PostgreSQL source in batches by (updated_at, id) that neither skip nor repeat rows, keeps each batch on an index, and keeps the job's transactions, timeouts and connections from hurting the application that owns the database. |
 | **Test pipeline code with pytest, mocking I/O** (`PYTEST-DATA-PIPELINES`) | python | testing | Tests data pipeline code with pytest, mocking at the I/O boundary. |
