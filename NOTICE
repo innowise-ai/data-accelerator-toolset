@@ -389,11 +389,13 @@ Upstream:  https://github.com/Unknown-333/awesome-data-engineering-skills (commi
 Licence:   Apache License 2.0, as modified by the upstream repository (see below)
 Copyright: Copyright 2026 awesome-data-engineering-skills contributors
 
-Nine skills were adapted into artifacts in this catalog, one of them with one
-section of a reference file of a tenth skill used as an additional source.
-An eleventh skill was adapted into a section and a reference file of an
-existing artifact, CODE-CHANGE-REVIEW, which is otherwise original to this
-repository.
+Twelve skills were used as sources for artifacts in this catalog. Nine were each
+adapted into an artifact of their own, one of them with one section of a
+reference file of a thirteenth skill used as an additional source. Two were used
+to extend existing artifacts: one extended three of them, the other extended
+DBT-LEGACY-SQL-MIGRATION. The twelfth was adapted into a section and a reference
+file of an existing artifact, CODE-CHANGE-REVIEW, which is otherwise original to
+this repository.
 
 About the licence: the repository's LICENSE file is the Apache License 2.0 with
 parts removed, which is why GitHub reports it as NOASSERTION. Section 4(d), the
@@ -546,6 +548,33 @@ consumers before they move, compatibility models with an owner and an end date,
 and a reference on where SSIS packages and Informatica PowerCenter mappings keep
 logic outside their SQL, which upstream names but does not describe.
 
+DATA-QUALITY-CONTROLS, DBT-MODEL-TESTING and PIPELINE-OUTPUT-REVIEW: upstream's
+skill is a short checklist of six quality dimensions, a five-step workflow, one
+example each for Great Expectations and Soda, and a list of pitfalls. These
+artifacts existed before and were extended with it, not created from it. They
+keep the six dimensions as a coverage map, checking at the entry, deciding warn
+or block by business impact, routing failures to an owner with the failing rows,
+source-to-target reconciliation, freshness as the most often missed dimension
+and baselines in place of fixed thresholds on seasonal data, rewritten as prose
+that explains why each one matters. Two things were changed rather than carried
+over. Upstream compares a day's row count with the trailing average; the
+artifacts compare it with the median of the same weekday and leave failed loads
+out of the history, because one bad day moves the average and a weekly pattern
+makes yesterday the wrong comparison. Upstream's Great Expectations example uses
+the validator interface of releases before GX Core 1.0; the artifacts use the
+1.x API and split blocking and warning expectations into separate suites.
+Content was added that upstream does not contain, including measuring freshness
+from the data rather than the job and running it on its own schedule, which
+problems belong at the entry and which at the outputs, warning and blocking bands
+on one check, the state a block must leave behind, a check results table that
+doubles as the baseline history, same-window and documented-filter rules for
+reconciliation, a dbt generic test for volume against the weekday median with
+warn and error severities, warn_if and error_if with stored failures, and input
+freshness and source reconciliation in the review of a pipeline run. Tool
+statements were checked against the dbt, Great Expectations and Soda Core
+documentation and sources, and the dbt examples were run on dbt 1.12 with
+DuckDB.
+
 CODE-CHANGE-REVIEW: upstream's skill is a copyable review checklist, a short
 list of what to look for, three review patterns and a list of pitfalls. Only the
 section "When the change writes data" in SKILL.md and the file
@@ -595,6 +624,34 @@ green run does not prove. The dbt statements were run with dbt Core 1.12 and
 dbt-duckdb 1.11 on DuckDB, and the SQLFluff configuration with SQLFluff 4.5 and
 sqlfluff-templater-dbt.
 
+PIPELINE-OBSERVABILITY-DESIGN: upstream's skill is a short checklist of the four
+signals (freshness, volume, quality, run health), a five-step workflow, one
+freshness query and a list of pitfalls. The artifact keeps the four signals, an
+SLA for each dataset that drives decisions, stored run metrics, trailing
+baselines rather than fixed thresholds, alerts that name the dataset, the breach,
+the blast radius, a runbook and an owner, grouping and deduplication, and the
+point that every job succeeding does not mean the data is fine, rewritten as
+prose that explains why each one matters. Upstream's volume check compares a
+day with the mean of the previous days; the artifact uses the median of the same
+weekday instead, because one outage day pulls a mean for weeks and a weekly
+pattern makes every Monday an anomaly against the average of the week, and adds
+a minimum history and an absolute floor. Upstream's freshness query was not
+carried over, and of its list of tools only the open-source ones are named; the
+list included a paid product, which this catalog does not assume. Content was added that upstream does not contain,
+including choosing the datasets with their readers, setting the SLA from when
+the reader needs the data rather than when the pipeline finishes, recording "no
+SLA agreed" instead of guessing one, the two clocks of freshness, quiet periods
+and late-arriving data, running freshness checks outside the pipeline they
+watch and a heartbeat on the checker, volume in both directions, per slice and
+zero rows, the ready-by check of a missing partition, quality as a rate, a run
+metrics table with a row written when each attempt starts and keyed for
+idempotent writes, existing sources of run history in dbt and Airflow, replaying a rule against
+history before enabling it, resetting a baseline after an expected change,
+grouping alerts by lineage and alerting after the last retry, tuning by whether
+anyone acted on an alert, and the Airflow 3 replacement of SLAs by Deadline
+Alerts. The baseline query was run on DuckDB 2.0, and the dbt and Airflow
+statements were checked against their documentation.
+
 DELTA-TABLE-MAINTENANCE: upstream's skill is a short checklist for Databricks
 pipelines covering Delta and Unity Catalog, Auto Loader, medallion layers,
 MERGE, OPTIMIZE and Z-ORDER, Photon and job clusters, with a list of pitfalls.
@@ -629,11 +686,15 @@ Artifacts derived from this source:
   CODE-CHANGE-REVIEW         <- skills/reviewing-data-pipeline-code
                                 (the "When the change writes data" section
                                 and references/data-pipeline-changes.md only)
+  DATA-QUALITY-CONTROLS      <- skills/implementing-data-quality-checks
   DBT-LEGACY-SQL-MIGRATION   <- skills/migrating-legacy-etl
+  DBT-MODEL-TESTING          <- skills/implementing-data-quality-checks
   DBT-SLIM-CI-SETUP          <- skills/implementing-data-cicd
   DELTA-TABLE-MAINTENANCE    <- skills/engineering-databricks-pipelines
   IDEMPOTENT-WRITE-DESIGN    <- skills/writing-idempotent-transformations
   MEDALLION-LAYER-BOUNDARIES <- skills/designing-medallion-architecture
+  PIPELINE-OBSERVABILITY-DESIGN <- skills/implementing-pipeline-observability
+  PIPELINE-OUTPUT-REVIEW     <- skills/implementing-data-quality-checks
   SCHEMA-EVOLUTION-PLANNING  <- skills/handling-schema-evolution
   SPARK-JOB-TUNING <- skills/optimizing-pyspark-jobs
                       skills/optimizing-sql-queries/references/ENGINES.md
