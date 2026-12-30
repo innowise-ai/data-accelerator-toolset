@@ -184,6 +184,10 @@
   "Data engineering",
   "Pipelines, SQL and data safety"
  ],
+ "DEBEZIUM-CDC-PIPELINE-DESIGN": [
+  ["Data engineering", "Pipelines, SQL and data safety"],
+  ["Database administration", "Change data capture"]
+ ],
  "KPI-DEFINITION-BUILDING": [
   ["Data engineering", "Pipelines, SQL and data safety"],
   ["Power BI", "Metrics"],
@@ -194,6 +198,10 @@
   "Pipelines, SQL and data safety"
  ],
  "IDEMPOTENT-WRITE-DESIGN": [
+  "Data engineering",
+  "Pipelines, SQL and data safety"
+ ],
+ "INCREMENTAL-EXTRACTION-DESIGN": [
   "Data engineering",
   "Pipelines, SQL and data safety"
  ],
@@ -218,6 +226,10 @@
   "PostgreSQL and MySQL"
  ],
  "MIGRATION-DATA-RECONCILIATION": [
+  "Data engineering",
+  "Pipelines, SQL and data safety"
+ ],
+ "PIPELINE-OBSERVABILITY-DESIGN": [
   "Data engineering",
   "Pipelines, SQL and data safety"
  ],
