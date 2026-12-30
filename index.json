@@ -1593,6 +1593,30 @@
       }
     },
     {
+      "id": "SOURCE-DATA-PROFILING",
+      "version": "0.1.0",
+      "source_path": "artifacts/SOURCE-DATA-PROFILING",
+      "applies_to": {},
+      "strength": "on-demand",
+      "topics": ["ingestion", "data-quality"],
+      "scope": "project",
+      "requires": {
+        "tools": ["DuckDB (the Python package or CLI), or a Spark environment when the files need a cluster"],
+        "access": ["Read access to the landing files or tables of the source being profiled"]
+      },
+      "presentation": {
+        "name": "Profile a new source before writing its contract or pipeline",
+        "summary": "Counts what a new source actually sends, from file formats and keys to orphans, missing days and personal data, and marks each finding as a question for the data contract or a rule for the pipeline.",
+        "benefits": [
+          "Scans every row with DuckDB or Spark and reads every column as text, so IDs keep their leading zeros and rare defects are found",
+          "Finds the day a date, number or schema format switched, and the files where it did",
+          "Tests keys and references both as written and after normalising, and explains why rows repeat or point at nothing",
+          "Prints counts and masked shapes only, so no raw row or personal value reaches the agent",
+          "Ends with ranked findings, the facts for the contract and the cleaned layer, and questions ready to send to the source"
+        ]
+      }
+    },
+    {
       "id": "SPARK-JOB-TUNING",
       "version": "0.1.0",
       "source_path": "artifacts/SPARK-JOB-TUNING",
