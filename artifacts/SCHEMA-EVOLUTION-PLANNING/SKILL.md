@@ -26,6 +26,10 @@ Neighbours:
   This skill is for readers that a single commit cannot reach.
 - dbt contracts, which fail a build when a model's columns or types drift:
   [dbt-layer-boundaries](../DBT-LAYER-BOUNDARIES/SKILL.md#contracts).
+- Writing down what the producer and the readers promised each other, including
+  the notice period and what counts as breaking:
+  [data-contract-writing](../DATA-CONTRACT-WRITING/SKILL.md). This skill carries
+  out a change to that promise.
 - What an incremental dbt model does when its input gains or loses a column
   (`on_schema_change`): [dbt-incremental-strategy](../DBT-INCREMENTAL-STRATEGY/SKILL.md#declare-what-happens-when-the-schema-changes).
 - Which layer accepts an upstream schema change and which one stops it:

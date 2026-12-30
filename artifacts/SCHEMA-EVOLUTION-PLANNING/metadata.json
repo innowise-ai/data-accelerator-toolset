@@ -1,6 +1,6 @@
 {
   "id": "SCHEMA-EVOLUTION-PLANNING",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "source_path": "artifacts/SCHEMA-EVOLUTION-PLANNING",
   "applies_to": {
     "languages": ["sql", "python"]

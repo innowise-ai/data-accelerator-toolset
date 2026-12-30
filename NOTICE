@@ -939,6 +939,27 @@ Upstream:  https://github.com/DataWithBaraa/claude-code-data-engineering-skills 
 Licence:   MIT
 Copyright: Copyright (c) 2026 Data With Baraa
 
+DATA-CONTRACT-WRITING: upstream has a step list for writing a contract with a
+source system, a second one for building a source's column metadata, and one
+step of a third for the contract with a table's consumers, with an example
+contract and an example metadata file. The artifact takes from them the clauses
+of the source contract, the rule that a contract holds facts and agreements and
+never transformations, names and types from a script and descriptions only from
+documents, the list of open points, the additivity mark on measures, and the
+purchasing example, which was rewritten. The steps were rewritten as prose that
+explains what breaks without each clause, and both sides were put into one
+artifact. The examples were moved from version 3.1.0 of the Open Data Contract
+Standard to 3.2.0. Defects were fixed: a uniqueness check that concatenated the
+key columns, the file encoding in a custom property although the standard now
+has a field for it, no stated quoting rule, and nothing on what a day without
+changes looks like. Content was added that upstream does not contain, including
+the difference between observed, documented and agreed, the scope of a rule, the
+consumer clauses, the places where the standard is easy to misread, contract
+versions, and the map from each clause to the check that enforces it. Upstream's
+HTML pages and fonts were not taken. The example contracts were validated
+against the published ODCS 3.2.0 JSON schema and run against sample data with
+the datacontract CLI 1.3.1.
+
 UNUSED-TABLE-RETIREMENT: taken from upstream's big-review skill and its example
 page are the search for tables and columns that nobody read in the last 90 days,
 the check against month-end, quarter-end and year-end jobs, the classification
@@ -976,6 +997,7 @@ defects.
 
 Artifacts derived from this source:
 
+  DATA-CONTRACT-WRITING <- skills/contract, skills/metadata, skills/data-product
   SOURCE-DATA-PROFILING <- skills/profile, skills/metadata
   UNUSED-TABLE-RETIREMENT <- skills/big-review, skills/cost-review
 
