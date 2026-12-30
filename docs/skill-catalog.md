@@ -5,8 +5,8 @@ Human-readable index of every artifact in this catalog, generated from
 Regenerate this file whenever artifacts are added, removed or re-described in
 the index — it is a rendering of `index.json`, not a second source of truth.
 
-91 artifacts today: 45 data-engineering specific (dbt, Snowflake, Spark, Databricks, Airflow, connectors that feed pipelines,
-PostgreSQL extraction, change data capture, idempotent writes, backfills, schema changes, Cortex agent regression checks, Python pipeline code, sensitive data handling, stack-agnostic pipeline quality and monitoring, lakehouse
+92 artifacts today: 46 data-engineering specific (dbt, Snowflake, Spark, Databricks, Airflow, connectors that feed pipelines,
+incremental extraction from any source, PostgreSQL extraction, change data capture, idempotent writes, backfills, schema changes, Cortex agent regression checks, Python pipeline code, sensitive data handling, stack-agnostic pipeline quality and monitoring, lakehouse
 layering, job orchestration, streaming queries and metric definitions), 8 for Power BI, 8 for Tableau,
 5 for containers, local environments and Kubernetes, 2 for infrastructure as code, 1 for database administration, and 22
 general skills, three of them for Go modules and the rest for any stack. All are `on-demand` except
@@ -23,7 +23,7 @@ An artifact is only installed into a project if `accelerator-setup`'s
 questionnaire and scan match it — this list is the full menu, not what any
 one project gets.
 
-## Data engineering (45)
+## Data engineering (46)
 
 | Skill | Applies to | Topic(s) | What it does |
 |---|---|---|---|
@@ -42,7 +42,7 @@ one project gets.
 | **Trace a dbt column upstream and downstream** (`DBT-COLUMN-LINEAGE`) | dbt | data-modeling | Traces where a dbt model's column came from and what depends on it, without reading SQL by hand across the model chain. Requires dbt Cloud + MCP server. |
 | **Choose a dbt incremental strategy and unique key** (`DBT-INCREMENTAL-STRATEGY`) | dbt | data-modeling, performance | Chooses an incremental strategy and unique key that survive late data and schema drift. |
 | **Define what belongs in each dbt layer** (`DBT-LAYER-BOUNDARIES`) | dbt | data-modeling, data-quality | Establishes what belongs in each dbt layer and why the boundaries hold. |
-| **Port legacy SQL into dbt and reconcile it** (`DBT-LEGACY-SQL-MIGRATION`) | dbt | refactoring, data-modeling | Ports legacy SQL into dbt layer by layer and reconciles against the original. |
+| **Migrate legacy SQL and ETL jobs into dbt, from triage to decommission** (`DBT-LEGACY-SQL-MIGRATION`) | dbt | refactoring, data-modeling | Triages legacy jobs by consumer, moves them into dbt one domain at a time, reconciles each port with the original once and over a parallel run, and retires the legacy path. |
 | **Build and verify a new dbt model** (`DBT-MODEL-BUILD-VERIFY`) | dbt | data-modeling | Runs the build-and-verify loop for a new dbt model instead of stopping at compile. |
 | **Write dbt model and column descriptions** (`DBT-MODEL-DESCRIPTIONS`) | dbt | documentation | Writes model and column descriptions that state what the SQL cannot. |
 | **Refactor a dbt model and prove output is unchanged** (`DBT-MODEL-REFACTORING`) | dbt | refactoring | Restructures a dbt model while proving its output did not change. |
@@ -52,6 +52,7 @@ one project gets.
 | **Maintain Delta tables without losing the versions readers still need** (`DELTA-TABLE-MAINTENANCE`) | spark, databricks | performance, database-administration | Keeps Delta Lake tables fast to read with compaction and the right layout, and sets VACUUM retention from who still reads old versions. |
 | **Split a monolithic ETL function into testable units** (`ETL-DECOMPOSITION`) | python | refactoring, orchestration | Splits a monolithic extract-transform-load function into testable units with I/O at the edges. |
 | **Make a pipeline write safe to re-run, and prove it** (`IDEMPOTENT-WRITE-DESIGN`) | sql, python | ingestion, orchestration, data-quality | Designs loads and transformations so that a retry, repair or backfill of the same window leaves the same result, and proves it by running the window twice. |
+| **Extract incrementally from any source without missing late or deleted rows** (`INCREMENTAL-EXTRACTION-DESIGN`) | any | ingestion, data-quality | Designs or reviews the extract step of an ingestion pipeline from a database, an API, files or a SaaS tool: the extraction mode, a watermark proven trustworthy, an overlap for late changes, delete handling, immutable raw landing, and API paging, retries and completeness checks. |
 | **Turn a requested metric into a definition that can be implemented twice** (`KPI-DEFINITION-BUILDING`) | any | data-modeling | Turns a metric requested in words into a specification precise enough that two independent implementations produce the same number. |
 | **Define what belongs in each medallion layer, on any platform** (`MEDALLION-LAYER-BOUNDARIES`) | any | data-modeling, ingestion | Sets what bronze, silver and gold each hold and must not hold, how data moves between them safely, and where quality checks sit, for Fabric, Databricks, plain Spark or dbt. |
 | **Reconcile migrated data with the legacy warehouse, column by column** (`MIGRATION-DATA-RECONCILIATION`) | any | data-quality | Compares data moved from a legacy warehouse (SAP BW, Teradata, Oracle) with its lakehouse copy, separates format differences from real ones, and reports only the real ones. |

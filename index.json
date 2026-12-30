@@ -439,7 +439,7 @@
     },
     {
       "id": "DBT-LEGACY-SQL-MIGRATION",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "source_path": "artifacts/DBT-LEGACY-SQL-MIGRATION",
       "applies_to": {
         "frameworks": ["dbt"]
@@ -449,15 +449,18 @@
       "scope": "project",
       "requires": {
         "tools": ["dbt Core CLI with the project's warehouse adapter"],
-        "access": ["Warehouse credentials in profiles.yml for a target the agent may build into"]
+        "access": ["Warehouse credentials in profiles.yml for a target the agent may build into", "Read access to the legacy database and its job scheduler, plus the monitoring grants that expose its query history or audit views (for example VIEW SERVER STATE on SQL Server, pg_read_all_stats on PostgreSQL)"]
       },
       "presentation": {
-        "name": "Port legacy SQL into dbt and reconcile it",
-        "summary": "Ports legacy SQL into dbt layer by layer and reconciles against the original.",
+        "name": "Migrate legacy SQL and ETL jobs into dbt, from triage to decommission",
+        "summary": "Triages legacy jobs by consumer, moves them into dbt one domain at a time, reconciles each port with the original once and over a parallel run, and retires the legacy path.",
         "benefits": [
-          "Separates what to reuse from what to rewrite",
-          "Builds the staging layer before porting business logic",
-          "Reconciles migrated output against the legacy result"
+          "Finds which legacy jobs still have a consumer before any is ported",
+          "Phases the move by domain, shared dimensions first, with remaining legacy dependencies visible in dbt lineage",
+          "Ports each query layer by layer and rewrites cursors and row loops as set-based models",
+          "Reconciles with the original, including NULL, collation, rounding, time zone and deduplication differences between engines",
+          "Runs old and new in parallel against exit criteria agreed in advance, before consumers move",
+          "Plans the decommission so the legacy path is switched off rather than left running"
         ]
       }
     },
@@ -816,6 +819,30 @@
       }
     },
     {
+      "id": "INCREMENTAL-EXTRACTION-DESIGN",
+      "version": "0.1.0",
+      "source_path": "artifacts/INCREMENTAL-EXTRACTION-DESIGN",
+      "applies_to": {},
+      "strength": "on-demand",
+      "topics": ["ingestion", "data-quality"],
+      "scope": "project",
+      "requires": {
+        "access": ["Read access to the source (database, API or file location), preferably a replica, and to the raw landing tables, to compare a closed window's counts, and the source's keys and row hashes, with what landed"]
+      },
+      "presentation": {
+        "name": "Extract incrementally from any source without missing late or deleted rows",
+        "summary": "Designs or reviews the extract step of an ingestion pipeline from a database, an API, files or a SaaS tool: the extraction mode, a watermark proven trustworthy, an overlap for late changes, delete handling, immutable raw landing, and API paging, retries and completeness checks.",
+        "benefits": [
+          "Chooses between a full snapshot, a watermark and change data capture for each table",
+          "Checks that the watermark moves on every write, in commit order and with a tie-breaker, and stores it only after the data lands",
+          "Sizes an overlap window from measured lateness and makes the repeated rows harmless",
+          "Finds the deletes a watermark cannot see, by soft delete, key reconciliation or change data capture",
+          "Pages, retries and checkpoints API pulls so a partial pull is never recorded as complete",
+          "Lists what to check before relying on Fivetran, Airbyte or a similar tool"
+        ]
+      }
+    },
+    {
       "id": "KPI-DEFINITION-BUILDING",
       "version": "0.1.0",
       "source_path": "artifacts/KPI-DEFINITION-BUILDING",
@@ -1008,7 +1035,7 @@
     },
     {
       "id": "POSTGRES-SOURCE-EXTRACTION",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "source_path": "artifacts/POSTGRES-SOURCE-EXTRACTION",
       "applies_to": {
         "frameworks": ["postgres"]
