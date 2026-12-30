@@ -5,8 +5,8 @@ Human-readable index of every artifact in this catalog, generated from
 Regenerate this file whenever artifacts are added, removed or re-described in
 the index — it is a rendering of `index.json`, not a second source of truth.
 
-93 artifacts today: 47 data-engineering specific (dbt, Snowflake, Spark, Databricks, Airflow, connectors that feed pipelines,
-profiling of new sources, incremental extraction from any source, PostgreSQL extraction, change data capture, idempotent writes, backfills, schema changes, Cortex agent regression checks, Python pipeline code, sensitive data handling, stack-agnostic pipeline quality and monitoring, lakehouse
+94 artifacts today: 48 data-engineering specific (dbt, Snowflake, Spark, Databricks, Airflow, connectors that feed pipelines,
+profiling of new sources, incremental extraction from any source, PostgreSQL extraction, change data capture, idempotent writes, backfills, schema changes, unused table retirement, Cortex agent regression checks, Python pipeline code, sensitive data handling, stack-agnostic pipeline quality and monitoring, lakehouse
 layering, job orchestration, streaming queries and metric definitions), 8 for Power BI, 8 for Tableau,
 5 for containers, local environments and Kubernetes, 2 for infrastructure as code, 1 for database administration, and 22
 general skills, three of them for Go modules and the rest for any stack. All are `on-demand` except
@@ -23,7 +23,7 @@ An artifact is only installed into a project if `accelerator-setup`'s
 questionnaire and scan match it — this list is the full menu, not what any
 one project gets.
 
-## Data engineering (47)
+## Data engineering (48)
 
 | Skill | Applies to | Topic(s) | What it does |
 |---|---|---|---|
@@ -74,6 +74,7 @@ one project gets.
 | **Profile a new source before writing its contract or pipeline** (`SOURCE-DATA-PROFILING`) | any | ingestion, data-quality | Counts what a new source actually sends, from file formats and keys to orphans, missing days and personal data, and marks each finding as a question for the data contract or a rule for the pipeline. |
 | **Tune a slow Spark job from its Spark UI evidence** (`SPARK-JOB-TUNING`) | spark, databricks | performance, debugging | Finds the stage and the cause that dominate a slow or memory-failing Spark job, fixes that cause and measures the result. |
 | **Design Spark streaming queries that restart without loss or duplicates** (`SPARK-STREAMING-QUERY-DESIGN`) | spark, databricks | ingestion | Designs Structured Streaming queries outside declarative pipelines so that restarts, code changes and failures neither skip nor repeat data, and state stays bounded. |
+| **Find tables nobody reads and retire them without breaking a reader** (`UNUSED-TABLE-RETIREMENT`) | any | database-administration, performance | Finds warehouse tables, views and columns that nobody reads, from query history that covers the business calendar, and prepares their retirement: owner, deprecation, archive, then drop. |
 
 ## Power BI (8)
 
